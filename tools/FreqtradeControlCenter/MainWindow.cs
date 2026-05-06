@@ -140,14 +140,16 @@ public sealed class MainWindow : Window
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "常用操作", FontSize = 18, FontWeight = FontWeight.SemiBold },
-                ButtonRow(
-                    Button("启动机器人", async () => await RunDockerAsync("compose up -d")),
-                    Button("停止机器人", async () => await RunDockerAsync("compose down")),
-                    Button("重启机器人", async () => await RunDockerAsync("compose restart freqtrade")),
-                    Button("刷新状态", RefreshStatusAsync),
-                    Button("打开网页控制台", () => OpenUrl("http://127.0.0.1:8080"))),
-                new TextBlock { Text = "网页账号：freqtrader / freqtrader。修改密码请到“配置”页保存后重启。", Foreground = Brushes.DimGray },
+                Card(
+                    "机器人开关",
+                    "这里负责 Docker 里的 Freqtrade 机器人启动、停止和重启。刚改完配置或策略后，一般需要重启才会让正在运行的机器人生效。",
+                    ButtonRow(
+                        Button("启动机器人", async () => await RunDockerAsync("compose up -d")),
+                        Button("停止机器人", async () => await RunDockerAsync("compose down")),
+                        Button("重启机器人", async () => await RunDockerAsync("compose restart freqtrade")),
+                        Button("刷新状态", RefreshStatusAsync),
+                        Button("打开网页控制台", () => OpenUrl("http://127.0.0.1:8080"))),
+                    new TextBlock { Text = "网页账号默认是：freqtrader / freqtrader。修改密码请到“配置”页保存后重启。", Foreground = Brushes.DimGray }),
                 OutputPanel("命令输出", 420)
             }
         };
@@ -161,23 +163,28 @@ public sealed class MainWindow : Window
         {
             Content = new StackPanel
             {
-                Spacing = 10,
+                Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "常用配置", FontSize = 18, FontWeight = FontWeight.SemiBold },
-                    FormRow("交易对，每行一个", _pairs),
-                    FormRow("K线周期", _timeframe),
-                    FormRow("每次下单金额 USDT", _stakeAmount),
-                    FormRow("模拟钱包金额 USDT", _dryWallet),
-                    FormRow("最多同时持仓", _maxTrades),
-                    FormRow("Web 用户名", _apiUser),
-                    FormRow("Web 密码", _apiPassword),
-                    _dryRun,
-                    ButtonRow(
-                        Button("读取配置", () => { LoadConfig(); AppendLine("已重新读取配置。"); }),
-                        Button("保存配置", SaveConfig),
-                        Button("保存并重启", async () => { SaveConfig(); await RunDockerAsync("compose restart freqtrade"); })),
-                    new TextBlock { Text = "建议保持模拟交易开启。关闭模拟交易前必须确认策略、API Key 和风险控制。", Foreground = Brushes.Firebrick }
+                    Card(
+                        "交易和资金",
+                        "这块决定机器人交易哪些币、每次用多少钱、最多同时拿几笔单。新手建议交易对少一点，金额小一点。",
+                        FormRow("交易对，每行一个", _pairs),
+                        FormRow("K线周期", _timeframe),
+                        FormRow("每次下单金额 USDT", _stakeAmount),
+                        FormRow("模拟钱包金额 USDT", _dryWallet),
+                        FormRow("最多同时持仓", _maxTrades),
+                        _dryRun),
+                    Card(
+                        "网页控制台登录",
+                        "这是本机 http://127.0.0.1:8080 的网页控制台账号，不是币安账号。",
+                        FormRow("Web 用户名", _apiUser),
+                        FormRow("Web 密码", _apiPassword),
+                        ButtonRow(
+                            Button("读取配置", () => { LoadConfig(); AppendLine("已重新读取配置。"); }),
+                            Button("保存配置", SaveConfig),
+                            Button("保存并重启", async () => { SaveConfig(); await RunDockerAsync("compose restart freqtrade"); })),
+                        new TextBlock { Text = "建议保持模拟交易开启。关闭模拟交易前必须确认策略、API Key 和风险控制。", Foreground = Brushes.Firebrick })
                 }
             }
         };
@@ -193,32 +200,31 @@ public sealed class MainWindow : Window
         {
             Content = new StackPanel
             {
-                Spacing = 10,
+                Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "交易所配置", FontSize = 18, FontWeight = FontWeight.SemiBold },
-                    new TextBlock
-                    {
-                        Text = "这里不是输入币安账号密码，而是输入币安后台创建的 API Key 和 Secret。新手建议 API 只开读取权限，确认策略稳定前不要开真实交易权限。",
-                        Foreground = Brushes.Firebrick,
-                        TextWrapping = TextWrapping.Wrap
-                    },
-                    FormRow("交易所", _exchangeName),
-                    FormRow("交易模式", _tradingMode),
-                    FormRow("API Key", _exchangeKey),
-                    FormRow("API Secret", _exchangeSecret),
-                    FormRow("交易黑名单，每行一个", _pairBlacklist),
-                    _exchangeWs,
-                    ButtonRow(
-                        Button("读取交易所配置", () => { LoadConfig(); AppendLine("已读取交易所配置。"); }),
-                        Button("保存交易所配置", SaveConfig),
-                        Button("保存并重启", async () => { SaveConfig(); await RunDockerAsync("compose restart freqtrade"); })),
-                    new TextBlock
-                    {
-                        Text = "建议先保持 dry_run 模拟交易。即使填写了 API Key，只要 dry_run 开启，机器人也不会真实下单。",
-                        Foreground = Brushes.DimGray,
-                        TextWrapping = TextWrapping.Wrap
-                    }
+                    Card(
+                        "交易所和账户连接",
+                        "这里不是输入币安账号密码，而是输入币安后台创建的 API Key 和 Secret。新手建议 API 只开读取权限，确认策略稳定前不要开真实交易权限。",
+                        FormRow("交易所", _exchangeName),
+                        FormRow("交易模式", _tradingMode),
+                        FormRow("API Key", _exchangeKey),
+                        FormRow("API Secret", _exchangeSecret)),
+                    Card(
+                        "交易过滤和网络",
+                        "黑名单里的交易对不会被机器人交易。WebSocket 用于实时行情，网络不稳定时可以关闭。",
+                        FormRow("交易黑名单，每行一个", _pairBlacklist),
+                        _exchangeWs,
+                        ButtonRow(
+                            Button("读取交易所配置", () => { LoadConfig(); AppendLine("已读取交易所配置。"); }),
+                            Button("保存交易所配置", SaveConfig),
+                            Button("保存并重启", async () => { SaveConfig(); await RunDockerAsync("compose restart freqtrade"); })),
+                        new TextBlock
+                        {
+                            Text = "建议先保持 dry_run 模拟交易。即使填写了 API Key，只要 dry_run 开启，机器人也不会真实下单。",
+                            Foreground = Brushes.DimGray,
+                            TextWrapping = TextWrapping.Wrap
+                        })
                 }
             }
         };
@@ -228,33 +234,46 @@ public sealed class MainWindow : Window
     {
         _strategySelect.SelectionChanged += (_, _) => LoadStrategy();
 
-        return new StackPanel
+        return new ScrollViewer
         {
-            Spacing = 10,
-            Children =
+            Content = new StackPanel
             {
-                new TextBlock { Text = "策略管理", FontSize = 18, FontWeight = FontWeight.SemiBold },
-                FormRow("当前选择策略", _strategySelect),
-                FormRow("新策略名称", _newStrategyName),
-                ButtonRow(
-                    Button("刷新策略列表", () => { RefreshStrategies(); AppendLine("已刷新策略列表。"); }),
-                    Button("新建策略", CreateStrategyFromSelected),
-                    Button("设为机器人运行策略", SetSelectedStrategyAsRuntime),
-                    Button("设为运行策略并重启", async () => { SetSelectedStrategyAsRuntime(); await RunDockerAsync("compose restart freqtrade"); })),
-                _selectedStrategyInfo,
-                new TextBlock { Text = "当前策略参数", FontSize = 18, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 0) },
-                FormRow("买入 RSI 阈值", _buyRsi),
-                FormRow("卖出 RSI 阈值", _sellRsi),
-                FormRow("止损百分比", _stoploss),
-                FormRow("立即止盈百分比", _roi0),
-                FormRow("30分钟后止盈百分比", _roi30),
-                FormRow("60分钟后止盈百分比", _roi60),
-                ButtonRow(
-                    Button("读取策略参数", () => { LoadStrategy(); AppendLine("已重新读取策略参数。"); }),
-                    Button("恢复默认参数", RestoreDefaultStrategyInputs),
-                    Button("保存策略参数", SaveStrategy),
-                    Button("保存并重启", async () => { SaveStrategy(); await RunDockerAsync("compose restart freqtrade"); })),
-                new TextBlock { Text = "这些参数会直接修改当前选中的策略文件。修改后先回测，再考虑模拟运行。", Foreground = Brushes.DimGray }
+                Spacing = 12,
+                Children =
+                {
+                    Card(
+                        "1. 选择要操作的策略",
+                        "下拉框里的每一项，对应 user_data/strategies 里的一个 Python 策略文件。后面的参数修改、回测，都会针对这里选中的策略。",
+                        FormRow("当前策略", _strategySelect),
+                        _selectedStrategyInfo,
+                        ButtonRow(
+                            Button("刷新策略列表", () => { RefreshStrategies(CurrentStrategyName()); AppendLine("已刷新策略列表。"); }),
+                            Button("设为机器人运行策略", SetSelectedStrategyAsRuntime),
+                            Button("设为运行策略并重启", async () => { SetSelectedStrategyAsRuntime(); await RunDockerAsync("compose restart freqtrade"); }))),
+                    Card(
+                        "2. 新建一个策略副本",
+                        "新建策略不是凭空生成赚钱策略，而是复制当前选中的策略，另存为一个新名字。这样你可以在副本上改参数、回测，不破坏原来的策略。",
+                        FormRow("新策略英文名", _newStrategyName),
+                        ButtonRow(Button("复制当前策略并新建", CreateStrategyFromSelected))),
+                    Card(
+                        "3. 调整当前策略参数",
+                        "这些参数会直接写入当前选中的策略文件。保存后建议先回测，不要直接实盘。",
+                        FormRow("买入 RSI 阈值", _buyRsi),
+                        FormRow("卖出 RSI 阈值", _sellRsi),
+                        FormRow("止损百分比", _stoploss),
+                        FormRow("立即止盈百分比", _roi0),
+                        FormRow("30分钟后止盈百分比", _roi30),
+                        FormRow("60分钟后止盈百分比", _roi60),
+                        ButtonRow(
+                            Button("读取策略参数", () => { LoadStrategy(); AppendLine("已重新读取策略参数。"); }),
+                            Button("恢复默认参数", RestoreDefaultStrategyInputs),
+                            Button("保存策略参数", SaveStrategy),
+                            Button("保存并重启", async () => { SaveStrategy(); await RunDockerAsync("compose restart freqtrade"); }))),
+                    Card(
+                        "4. 删除不用的策略",
+                        "删除只针对当前下拉框选中的策略文件。为了避免误操作，最后一个策略不能删，机器人正在运行的策略也不能直接删。",
+                        ButtonRow(DangerButton("删除当前策略", DeleteSelectedStrategy)))
+                }
             }
         };
     }
@@ -266,19 +285,21 @@ public sealed class MainWindow : Window
 
         return new StackPanel
         {
-            Spacing = 10,
+            Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "历史数据和回测", FontSize = 18, FontWeight = FontWeight.SemiBold },
-                FormRow("下载天数", _downloadDays),
-                FormRow("下载K线周期", _downloadTimeframe),
-                FormRow("回测时间范围", _timerange),
-                ButtonRow(
-                    Button("下载历史数据", async () => await DownloadDataAsync()),
-                    Button("运行回测", async () => await BacktestAsync(false)),
-                    Button("回测并导出交易", async () => await BacktestAsync(true)),
-                    Button("AI分析最近回测", AnalyzeLastBacktestAsync),
-                    Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results")))),
+                Card(
+                    "先下载数据，再运行回测",
+                    "回测会使用“策略参数”页当前下拉框选中的策略。时间范围可以留空；如果填写，格式类似 20251107-20260506。",
+                    FormRow("下载天数", _downloadDays),
+                    FormRow("下载K线周期", _downloadTimeframe),
+                    FormRow("回测时间范围", _timerange),
+                    ButtonRow(
+                        Button("下载历史数据", async () => await DownloadDataAsync()),
+                        Button("运行回测", async () => await BacktestAsync(false)),
+                        Button("回测并导出交易", async () => await BacktestAsync(true)),
+                        Button("AI分析最近回测", AnalyzeLastBacktestAsync),
+                        Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results"))))),
                 OutputPanel("回测输出", 440)
             }
         };
@@ -293,27 +314,29 @@ public sealed class MainWindow : Window
         {
             Content = new StackPanel
             {
-                Spacing = 10,
+                Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "AI 回测分析设置", FontSize = 18, FontWeight = FontWeight.SemiBold },
-                    FormRow("服务商", _aiProvider),
-                    FormRow("接口地址 Base URL", _aiBaseUrl),
-                    FormRow("模型名", _aiModel),
-                    FormRow("API Key", _aiApiKey),
-                    _aiEnabled,
-                    _aiAutoAnalyze,
-                    ButtonRow(
-                        Button("读取AI设置", () => { LoadAiSettings(); AppendLine("已读取 AI 设置。"); }),
-                        Button("保存AI设置", SaveAiSettings),
-                        Button("测试AI连接", TestAiConnectionAsync),
-                        Button("AI分析最近回测", AnalyzeLastBacktestAsync)),
-                    new TextBlock
-                    {
-                        Text = "API Key 会保存在 user_data/ai_settings.local.json。这个文件在 user_data 下，当前项目默认不会提交 user_data 内容。",
-                        Foreground = Brushes.DimGray,
-                        TextWrapping = TextWrapping.Wrap
-                    }
+                    Card(
+                        "AI 服务商",
+                        "支持 DeepSeek、Kimi、OpenRouter 和自定义 OpenAI 兼容接口。AI 只用于解释回测结果，不会替你保证收益。",
+                        FormRow("服务商", _aiProvider),
+                        FormRow("接口地址 Base URL", _aiBaseUrl),
+                        FormRow("模型名", _aiModel),
+                        FormRow("API Key", _aiApiKey),
+                        _aiEnabled,
+                        _aiAutoAnalyze,
+                        ButtonRow(
+                            Button("读取AI设置", () => { LoadAiSettings(); AppendLine("已读取 AI 设置。"); }),
+                            Button("保存AI设置", SaveAiSettings),
+                            Button("测试AI连接", TestAiConnectionAsync),
+                            Button("AI分析最近回测", AnalyzeLastBacktestAsync)),
+                        new TextBlock
+                        {
+                            Text = "API Key 会保存在 user_data/ai_settings.local.json。这个文件在 user_data 下，当前项目默认不会提交 user_data 内容。",
+                            Foreground = Brushes.DimGray,
+                            TextWrapping = TextWrapping.Wrap
+                        })
                 }
             }
         };
@@ -326,10 +349,13 @@ public sealed class MainWindow : Window
             Spacing = 10,
             Children =
             {
-                ButtonRow(
-                    Button("查看最近日志", async () => await RunDockerAsync("compose logs --tail=160")),
-                    Button("查看容器状态", RefreshStatusAsync),
-                    Button("打开本地日志文件", () => OpenFile(Path.Combine(_repoRoot, "user_data", "logs", "freqtrade.log")))),
+                Card(
+                    "排查问题",
+                    "如果机器人没启动、回测失败、网页打不开，先看这里的日志和容器状态。",
+                    ButtonRow(
+                        Button("查看最近日志", async () => await RunDockerAsync("compose logs --tail=160")),
+                        Button("查看容器状态", RefreshStatusAsync),
+                        Button("打开本地日志文件", () => OpenFile(Path.Combine(_repoRoot, "user_data", "logs", "freqtrade.log"))))),
                 OutputPanel("日志", 560)
             }
         };
@@ -380,6 +406,41 @@ public sealed class MainWindow : Window
         action();
         return Task.CompletedTask;
     });
+
+    private static Button DangerButton(string text, Action action)
+    {
+        var button = Button(text, action);
+        button.Foreground = Brushes.White;
+        button.Background = new SolidColorBrush(Color.FromRgb(185, 28, 28));
+        return button;
+    }
+
+    private static Border Card(string title, string description, params Control[] children)
+    {
+        var stack = new StackPanel { Spacing = 10 };
+        stack.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeight.SemiBold });
+        stack.Children.Add(new TextBlock
+        {
+            Text = description,
+            Foreground = Brushes.DimGray,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        foreach (var child in children)
+        {
+            stack.Children.Add(child);
+        }
+
+        return new Border
+        {
+            Padding = new Thickness(14),
+            CornerRadius = new CornerRadius(10),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(220, 226, 235)),
+            BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromRgb(250, 252, 255)),
+            Child = stack
+        };
+    }
 
     private static Grid FormRow(string label, Control control)
     {
@@ -780,7 +841,7 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
         AppendLine($"策略参数已保存：user_data/strategies/{CurrentStrategyName()}.py");
     }
 
-    private void RefreshStrategies()
+    private void RefreshStrategies(string? preferredStrategy = null)
     {
         Directory.CreateDirectory(StrategiesDir());
 
@@ -793,7 +854,8 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
 
         _strategySelect.ItemsSource = strategies;
         var runtimeStrategy = ReadCurrentStrategyFromCompose();
-        var selected = strategies.FirstOrDefault(x => x == runtimeStrategy)
+        var selected = strategies.FirstOrDefault(x => x == preferredStrategy)
+            ?? strategies.FirstOrDefault(x => x == runtimeStrategy)
             ?? strategies.FirstOrDefault(x => x == "SampleStrategy")
             ?? strategies.FirstOrDefault();
 
@@ -862,6 +924,42 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
         LoadStrategy();
         UpdateSelectedStrategyInfo();
         AppendLine($"已新建策略：user_data/strategies/{newName}.py。回测和运行前请先检查参数。");
+    }
+
+    private void DeleteSelectedStrategy()
+    {
+        var strategy = CurrentStrategyName();
+        var strategies = Directory
+            .EnumerateFiles(StrategiesDir(), "*.py")
+            .SelectMany(ReadStrategyClassNames)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (strategies.Count <= 1)
+        {
+            AppendLine("不能删除最后一个策略。至少要保留一个策略给机器人和回测使用。");
+            return;
+        }
+
+        var runtimeStrategy = ReadCurrentStrategyFromCompose();
+        if (string.Equals(strategy, runtimeStrategy, StringComparison.Ordinal))
+        {
+            AppendLine("不能直接删除机器人正在运行的策略。请先在下拉框选择另一个策略，并点击“设为机器人运行策略”，再删除这个策略。");
+            return;
+        }
+
+        var path = StrategyPath(strategy);
+        if (!File.Exists(path))
+        {
+            AppendLine($"没有找到策略文件：{Path.GetRelativePath(_repoRoot, path)}");
+            RefreshStrategies();
+            return;
+        }
+
+        File.Delete(path);
+        AppendLine($"已删除策略：user_data/strategies/{strategy}.py");
+        RefreshStrategies(runtimeStrategy);
+        LoadStrategy();
     }
 
     private void SetSelectedStrategyAsRuntime()
