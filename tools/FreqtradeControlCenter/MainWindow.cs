@@ -1,0 +1,1100 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Net.Http.Headers;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace FreqtradeControlCenter;
+
+public sealed class MainWindow : Window
+{
+    private readonly string _repoRoot;
+    private readonly List<TextBox> _outputBoxes = [];
+    private readonly TextBlock _status = new() { Text = "状态：正在读取", FontWeight = FontWeight.SemiBold };
+    private readonly TextBox _pairs = new();
+    private readonly ComboBox _timeframe = new();
+    private readonly NumericUpDown _stakeAmount = new() { Minimum = 1, Maximum = 100000, Increment = 1 };
+    private readonly NumericUpDown _dryWallet = new() { Minimum = 10, Maximum = 100000000, Increment = 100 };
+    private readonly NumericUpDown _maxTrades = new() { Minimum = 1, Maximum = 100, Increment = 1 };
+    private readonly CheckBox _dryRun = new() { Content = "只模拟交易，不实盘下单" };
+    private readonly TextBox _apiUser = new();
+    private readonly TextBox _apiPassword = new();
+    private readonly ComboBox _exchangeName = new();
+    private readonly TextBox _exchangeKey = new() { PasswordChar = '*' };
+    private readonly TextBox _exchangeSecret = new() { PasswordChar = '*' };
+    private readonly TextBox _pairBlacklist = new();
+    private readonly CheckBox _exchangeWs = new() { Content = "启用交易所 WebSocket" };
+    private readonly ComboBox _tradingMode = new();
+    private readonly NumericUpDown _downloadDays = new() { Minimum = 1, Maximum = 3000, Value = 180, Increment = 10 };
+    private readonly ComboBox _downloadTimeframe = new();
+    private readonly TextBox _timerange = new() { Watermark = "例如 20251107-20260506，可留空" };
+    private readonly NumericUpDown _buyRsi = new() { Minimum = 1, Maximum = 50, Increment = 1 };
+    private readonly NumericUpDown _sellRsi = new() { Minimum = 50, Maximum = 100, Increment = 1 };
+    private readonly NumericUpDown _stoploss = new() { Minimum = 1, Maximum = 50, Increment = 0.5m, FormatString = "0.##" };
+    private readonly NumericUpDown _roi0 = new() { Minimum = 0.1m, Maximum = 100, Increment = 0.1m, FormatString = "0.##" };
+    private readonly NumericUpDown _roi30 = new() { Minimum = 0.1m, Maximum = 100, Increment = 0.1m, FormatString = "0.##" };
+    private readonly NumericUpDown _roi60 = new() { Minimum = 0.1m, Maximum = 100, Increment = 0.1m, FormatString = "0.##" };
+    private readonly ComboBox _strategySelect = new();
+    private readonly TextBox _newStrategyName = new() { Watermark = "例如 MyRsiStrategy" };
+    private readonly TextBlock _selectedStrategyInfo = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
+    private readonly ComboBox _aiProvider = new();
+    private readonly TextBox _aiBaseUrl = new();
+    private readonly TextBox _aiModel = new();
+    private readonly TextBox _aiApiKey = new() { PasswordChar = '*' };
+    private readonly CheckBox _aiEnabled = new() { Content = "启用 AI 回测分析" };
+    private readonly CheckBox _aiAutoAnalyze = new() { Content = "回测结束后自动分析" };
+    private string _lastBacktestOutput = "";
+    private string _lastBacktestCommand = "";
+
+    public MainWindow()
+    {
+        _repoRoot = FindRepoRoot();
+        Title = "Freqtrade 中文控制台";
+        Width = 1160;
+        Height = 780;
+        MinWidth = 980;
+        MinHeight = 640;
+        Background = Brushes.White;
+
+        Content = BuildLayout();
+        Opened += async (_, _) =>
+        {
+            LoadConfig();
+            RefreshStrategies();
+            LoadStrategy();
+            LoadAiSettings();
+            await RefreshStatusAsync();
+        };
+    }
+
+    private Control BuildLayout()
+    {
+        ConfigureTooltips();
+
+        var tabs = new TabControl
+        {
+            Margin = new Thickness(16),
+            ItemsSource = new[]
+            {
+                new TabItem { Header = "运行控制", Content = BuildRunTab() },
+                new TabItem { Header = "配置", Content = BuildConfigTab() },
+                new TabItem { Header = "交易所/币安", Content = BuildExchangeTab() },
+                new TabItem { Header = "策略参数", Content = BuildStrategyTab() },
+                new TabItem { Header = "数据和回测", Content = BuildBacktestTab() },
+                new TabItem { Header = "AI设置", Content = BuildAiTab() },
+                new TabItem { Header = "日志输出", Content = BuildLogTab() }
+            }
+        };
+
+        return new DockPanel
+        {
+            Children =
+            {
+                BuildHeader(),
+                tabs
+            }
+        };
+    }
+
+    private Control BuildHeader()
+    {
+        var root = new Border
+        {
+            Padding = new Thickness(18, 14),
+            Background = new SolidColorBrush(Color.FromRgb(245, 247, 250))
+        };
+        DockPanel.SetDock(root, Dock.Top);
+
+        root.Child = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children =
+            {
+                new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = "Freqtrade 中文控制台", FontSize = 24, FontWeight = FontWeight.Bold },
+                        new TextBlock { Text = _repoRoot, Foreground = Brushes.DimGray }
+                    }
+                },
+                _status
+            }
+        };
+        Grid.SetColumn(_status, 1);
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        return root;
+    }
+
+    private Control BuildRunTab()
+    {
+        return new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "常用操作", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                ButtonRow(
+                    Button("启动机器人", async () => await RunDockerAsync("compose up -d")),
+                    Button("停止机器人", async () => await RunDockerAsync("compose down")),
+                    Button("重启机器人", async () => await RunDockerAsync("compose restart freqtrade")),
+                    Button("刷新状态", RefreshStatusAsync),
+                    Button("打开网页控制台", () => OpenUrl("http://127.0.0.1:8080"))),
+                new TextBlock { Text = "网页账号：freqtrader / freqtrader。修改密码请到“配置”页保存后重启。", Foreground = Brushes.DimGray },
+                OutputPanel("命令输出", 420)
+            }
+        };
+    }
+
+    private Control BuildConfigTab()
+    {
+        _timeframe.ItemsSource = new[] { "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d" };
+
+        return new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = "常用配置", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                    FormRow("交易对，每行一个", _pairs),
+                    FormRow("K线周期", _timeframe),
+                    FormRow("每次下单金额 USDT", _stakeAmount),
+                    FormRow("模拟钱包金额 USDT", _dryWallet),
+                    FormRow("最多同时持仓", _maxTrades),
+                    FormRow("Web 用户名", _apiUser),
+                    FormRow("Web 密码", _apiPassword),
+                    _dryRun,
+                    ButtonRow(
+                        Button("读取配置", () => { LoadConfig(); AppendLine("已重新读取配置。"); }),
+                        Button("保存配置", SaveConfig),
+                        Button("保存并重启", async () => { SaveConfig(); await RunDockerAsync("compose restart freqtrade"); })),
+                    new TextBlock { Text = "建议保持模拟交易开启。关闭模拟交易前必须确认策略、API Key 和风险控制。", Foreground = Brushes.Firebrick }
+                }
+            }
+        };
+    }
+
+    private Control BuildExchangeTab()
+    {
+        _exchangeName.ItemsSource = new[] { "binance", "okx", "bybit", "gate", "kraken" };
+        _tradingMode.ItemsSource = new[] { "spot", "futures" };
+        _pairBlacklist.AcceptsReturn = true;
+
+        return new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = "交易所配置", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                    new TextBlock
+                    {
+                        Text = "这里不是输入币安账号密码，而是输入币安后台创建的 API Key 和 Secret。新手建议 API 只开读取权限，确认策略稳定前不要开真实交易权限。",
+                        Foreground = Brushes.Firebrick,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    FormRow("交易所", _exchangeName),
+                    FormRow("交易模式", _tradingMode),
+                    FormRow("API Key", _exchangeKey),
+                    FormRow("API Secret", _exchangeSecret),
+                    FormRow("交易黑名单，每行一个", _pairBlacklist),
+                    _exchangeWs,
+                    ButtonRow(
+                        Button("读取交易所配置", () => { LoadConfig(); AppendLine("已读取交易所配置。"); }),
+                        Button("保存交易所配置", SaveConfig),
+                        Button("保存并重启", async () => { SaveConfig(); await RunDockerAsync("compose restart freqtrade"); })),
+                    new TextBlock
+                    {
+                        Text = "建议先保持 dry_run 模拟交易。即使填写了 API Key，只要 dry_run 开启，机器人也不会真实下单。",
+                        Foreground = Brushes.DimGray,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                }
+            }
+        };
+    }
+
+    private Control BuildStrategyTab()
+    {
+        _strategySelect.SelectionChanged += (_, _) => LoadStrategy();
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "策略管理", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                FormRow("当前选择策略", _strategySelect),
+                FormRow("新策略名称", _newStrategyName),
+                ButtonRow(
+                    Button("刷新策略列表", () => { RefreshStrategies(); AppendLine("已刷新策略列表。"); }),
+                    Button("新建策略", CreateStrategyFromSelected),
+                    Button("设为机器人运行策略", SetSelectedStrategyAsRuntime),
+                    Button("设为运行策略并重启", async () => { SetSelectedStrategyAsRuntime(); await RunDockerAsync("compose restart freqtrade"); })),
+                _selectedStrategyInfo,
+                new TextBlock { Text = "当前策略参数", FontSize = 18, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 0) },
+                FormRow("买入 RSI 阈值", _buyRsi),
+                FormRow("卖出 RSI 阈值", _sellRsi),
+                FormRow("止损百分比", _stoploss),
+                FormRow("立即止盈百分比", _roi0),
+                FormRow("30分钟后止盈百分比", _roi30),
+                FormRow("60分钟后止盈百分比", _roi60),
+                ButtonRow(
+                    Button("读取策略参数", () => { LoadStrategy(); AppendLine("已重新读取策略参数。"); }),
+                    Button("恢复默认参数", RestoreDefaultStrategyInputs),
+                    Button("保存策略参数", SaveStrategy),
+                    Button("保存并重启", async () => { SaveStrategy(); await RunDockerAsync("compose restart freqtrade"); })),
+                new TextBlock { Text = "这些参数会直接修改当前选中的策略文件。修改后先回测，再考虑模拟运行。", Foreground = Brushes.DimGray }
+            }
+        };
+    }
+
+    private Control BuildBacktestTab()
+    {
+        _downloadTimeframe.ItemsSource = new[] { "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d" };
+        _downloadTimeframe.SelectedItem = "5m";
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "历史数据和回测", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                FormRow("下载天数", _downloadDays),
+                FormRow("下载K线周期", _downloadTimeframe),
+                FormRow("回测时间范围", _timerange),
+                ButtonRow(
+                    Button("下载历史数据", async () => await DownloadDataAsync()),
+                    Button("运行回测", async () => await BacktestAsync(false)),
+                    Button("回测并导出交易", async () => await BacktestAsync(true)),
+                    Button("AI分析最近回测", AnalyzeLastBacktestAsync),
+                    Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results")))),
+                OutputPanel("回测输出", 440)
+            }
+        };
+    }
+
+    private Control BuildAiTab()
+    {
+        _aiProvider.ItemsSource = new[] { "DeepSeek", "Kimi", "OpenRouter", "自定义" };
+        _aiProvider.SelectionChanged += (_, _) => ApplyProviderDefaults(false);
+
+        return new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = "AI 回测分析设置", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                    FormRow("服务商", _aiProvider),
+                    FormRow("接口地址 Base URL", _aiBaseUrl),
+                    FormRow("模型名", _aiModel),
+                    FormRow("API Key", _aiApiKey),
+                    _aiEnabled,
+                    _aiAutoAnalyze,
+                    ButtonRow(
+                        Button("读取AI设置", () => { LoadAiSettings(); AppendLine("已读取 AI 设置。"); }),
+                        Button("保存AI设置", SaveAiSettings),
+                        Button("测试AI连接", TestAiConnectionAsync),
+                        Button("AI分析最近回测", AnalyzeLastBacktestAsync)),
+                    new TextBlock
+                    {
+                        Text = "API Key 会保存在 user_data/ai_settings.local.json。这个文件在 user_data 下，当前项目默认不会提交 user_data 内容。",
+                        Foreground = Brushes.DimGray,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                }
+            }
+        };
+    }
+
+    private Control BuildLogTab()
+    {
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                ButtonRow(
+                    Button("查看最近日志", async () => await RunDockerAsync("compose logs --tail=160")),
+                    Button("查看容器状态", RefreshStatusAsync),
+                    Button("打开本地日志文件", () => OpenFile(Path.Combine(_repoRoot, "user_data", "logs", "freqtrade.log")))),
+                OutputPanel("日志", 560)
+            }
+        };
+    }
+
+    private Control OutputPanel(string title, double height)
+    {
+        var output = new TextBox { AcceptsReturn = true, IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
+        _outputBoxes.Add(output);
+
+        return new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = title, FontWeight = FontWeight.SemiBold },
+                new Border
+                {
+                    BorderBrush = Brushes.Gainsboro,
+                    BorderThickness = new Thickness(1),
+                    Child = new ScrollViewer { Height = height, Content = output }
+                }
+            },
+        };
+    }
+
+    private static StackPanel ButtonRow(params Button[] buttons)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var button in buttons) row.Children.Add(button);
+        return row;
+    }
+
+    private static Button Button(string text, Func<Task> action)
+    {
+        var button = new Button { Content = text, Padding = new Thickness(14, 8), MinWidth = 108 };
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            try { await action(); }
+            finally { button.IsEnabled = true; }
+        };
+        return button;
+    }
+
+    private static Button Button(string text, Action action) => Button(text, () =>
+    {
+        action();
+        return Task.CompletedTask;
+    });
+
+    private static Grid FormRow(string label, Control control)
+    {
+        control.MinWidth = 280;
+        if (control is TextBox textBox) textBox.AcceptsReturn = label.Contains("交易对", StringComparison.Ordinal);
+
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("180,*"),
+            Margin = new Thickness(0, 2),
+            Children =
+            {
+                new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold },
+                control
+            }
+        }.Also(grid => Grid.SetColumn(control, 1));
+    }
+
+    private void ConfigureTooltips()
+    {
+        ToolTip.SetTip(_pairs, "机器人只会交易这里列出的币对。每行一个，例如 BTC/USDT。新手建议先少量币对，方便观察。");
+        ToolTip.SetTip(_timeframe, "K线周期。5m 表示每根K线代表5分钟。周期越短，信号越频繁，噪音也越多。");
+        ToolTip.SetTip(_stakeAmount, "每次买入使用多少 USDT。模拟交易也会按这个金额计算。");
+        ToolTip.SetTip(_dryWallet, "模拟账户的初始资金，只影响 dry-run 和回测观察，不是真实余额。");
+        ToolTip.SetTip(_maxTrades, "最多同时持有几笔交易。数字越大，风险暴露越多。");
+        ToolTip.SetTip(_dryRun, "开启后只模拟下单，不会动真实资金。新手建议一直保持开启。");
+        ToolTip.SetTip(_apiUser, "网页控制台登录用户名。");
+        ToolTip.SetTip(_apiPassword, "网页控制台登录密码，建议不要长期使用默认密码。");
+        ToolTip.SetTip(_downloadDays, "下载多少天历史行情。回测只能使用已经下载的数据。");
+        ToolTip.SetTip(_downloadTimeframe, "要下载的K线周期，需要和策略周期一致或包含策略需要的周期。");
+        ToolTip.SetTip(_timerange, "限制回测时间范围。例如 20251107-20260506 表示从 2025-11-07 到 2026-05-06。留空则使用已有数据范围。");
+        ToolTip.SetTip(_strategySelect, "选择当前要查看、修改、回测的策略。这里会读取 user_data/strategies 里的策略文件。");
+        ToolTip.SetTip(_newStrategyName, "输入一个英文策略名后点击新建策略，会复制当前策略并改成新名字。只能使用英文字母、数字和下划线，且不能以数字开头。");
+        ToolTip.SetTip(_buyRsi, "RSI 是相对强弱指标。买入 RSI 阈值越低，通常越偏向等待跌深反弹。");
+        ToolTip.SetTip(_sellRsi, "卖出 RSI 阈值越高，通常越偏向等价格涨热后卖出。");
+        ToolTip.SetTip(_stoploss, "止损百分比。比如 10 表示亏损约10%时强制退出。止损太大可能一次亏掉多次小盈利。");
+        ToolTip.SetTip(_roi0, "刚开仓后达到多少盈利可以止盈。4 表示盈利约4%可卖出。");
+        ToolTip.SetTip(_roi30, "持仓超过30分钟后，达到多少盈利可以止盈。");
+        ToolTip.SetTip(_roi60, "持仓超过60分钟后，达到多少盈利可以止盈。");
+        ToolTip.SetTip(_aiProvider, "选择 AI 服务商。只要兼容 OpenAI 的 /chat/completions 接口，都可以用。");
+        ToolTip.SetTip(_aiBaseUrl, "AI 接口基础地址。例如 DeepSeek 是 https://api.deepseek.com/v1。");
+        ToolTip.SetTip(_aiModel, "模型名称。不同服务商模型名不同，例如 deepseek-chat。");
+        ToolTip.SetTip(_aiApiKey, "AI 服务商给你的密钥。不要发给别人，也不要提交到代码仓库。");
+        ToolTip.SetTip(_aiEnabled, "开启后才允许调用 AI 分析回测。");
+        ToolTip.SetTip(_aiAutoAnalyze, "开启后，回测结束会自动弹出 AI 分析窗口。");
+        ToolTip.SetTip(_exchangeName, "选择交易所。当前项目默认是 binance，也就是币安。");
+        ToolTip.SetTip(_tradingMode, "spot 是现货；futures 是合约。新手建议使用 spot。");
+        ToolTip.SetTip(_exchangeKey, "币安后台创建的 API Key，不是登录密码。模拟交易不需要填写。");
+        ToolTip.SetTip(_exchangeSecret, "币安 API Secret，只在你要连接真实账户时才需要。不要发给别人。");
+        ToolTip.SetTip(_exchangeWs, "交易所 WebSocket 用来实时收行情。网络不稳定时建议关闭，改用普通接口轮询。");
+        ToolTip.SetTip(_pairBlacklist, "黑名单里的交易对不会被交易。支持正则，例如 BNB/.* 表示排除所有 BNB 相关交易对。");
+    }
+
+    private async Task RefreshStatusAsync()
+    {
+        var result = await RunProcessAsync("docker", "compose ps");
+        AppendLine(result);
+        _status.Text = result.Contains("Up", StringComparison.OrdinalIgnoreCase) ? "状态：运行中" : "状态：未运行";
+    }
+
+    private async Task RunDockerAsync(string args)
+    {
+        await RunDockerForResultAsync(args);
+        await RefreshStatusAsync();
+    }
+
+    private async Task<string> RunDockerForResultAsync(string args)
+    {
+        AppendLine($"> docker {args}");
+        return await RunProcessStreamingAsync("docker", args);
+    }
+
+    private async Task DownloadDataAsync()
+    {
+        var timeframe = _downloadTimeframe.SelectedItem?.ToString() ?? "5m";
+        var days = (int)(_downloadDays.Value ?? 180);
+        await RunDockerAsync($"compose run --rm freqtrade download-data --config /freqtrade/user_data/config.json --timeframes {timeframe} --days {days}");
+    }
+
+    private async Task BacktestAsync(bool exportTrades)
+    {
+        var strategy = CurrentStrategyName();
+        var args = $"compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json --strategy {strategy}";
+        if (!string.IsNullOrWhiteSpace(_timerange.Text)) args += $" --timerange {_timerange.Text.Trim()}";
+        if (exportTrades) args += " --export trades";
+        _lastBacktestCommand = $"docker {args}";
+        var result = await RunDockerForResultAsync(args);
+        _lastBacktestOutput = result;
+        AppendBacktestSummary(result);
+        if (_aiEnabled.IsChecked == true && _aiAutoAnalyze.IsChecked == true && result.Contains("SUMMARY METRICS", StringComparison.OrdinalIgnoreCase))
+        {
+            await AnalyzeLastBacktestAsync();
+        }
+        await RefreshStatusAsync();
+    }
+
+    private void LoadConfig()
+    {
+        var root = JsonNode.Parse(File.ReadAllText(ConfigPath()))!.AsObject();
+        _stakeAmount.Value = root["stake_amount"]?.GetValue<decimal>() ?? 30;
+        _dryWallet.Value = root["dry_run_wallet"]?.GetValue<decimal>() ?? 1000;
+        _maxTrades.Value = root["max_open_trades"]?.GetValue<decimal>() ?? 3;
+        _dryRun.IsChecked = root["dry_run"]?.GetValue<bool>() ?? true;
+        _timeframe.SelectedItem = root["timeframe"]?.GetValue<string>() ?? "5m";
+        _pairs.Text = string.Join(Environment.NewLine, root["exchange"]?["pair_whitelist"]?.AsArray().Select(x => x?.GetValue<string>()).Where(x => !string.IsNullOrWhiteSpace(x)) ?? []);
+        _apiUser.Text = root["api_server"]?["username"]?.GetValue<string>() ?? "";
+        _apiPassword.Text = root["api_server"]?["password"]?.GetValue<string>() ?? "";
+        _exchangeName.SelectedItem = root["exchange"]?["name"]?.GetValue<string>() ?? "binance";
+        _tradingMode.SelectedItem = root["trading_mode"]?.GetValue<string>() ?? "spot";
+        _exchangeKey.Text = root["exchange"]?["key"]?.GetValue<string>() ?? "";
+        _exchangeSecret.Text = root["exchange"]?["secret"]?.GetValue<string>() ?? "";
+        _exchangeWs.IsChecked = root["exchange"]?["enable_ws"]?.GetValue<bool>() ?? false;
+        _pairBlacklist.Text = string.Join(Environment.NewLine, root["exchange"]?["pair_blacklist"]?.AsArray().Select(x => x?.GetValue<string>()).Where(x => !string.IsNullOrWhiteSpace(x)) ?? []);
+    }
+
+    private void SaveConfig()
+    {
+        var root = JsonNode.Parse(File.ReadAllText(ConfigPath()))!.AsObject();
+        root["stake_amount"] = decimal.ToDouble(_stakeAmount.Value ?? 30);
+        root["dry_run_wallet"] = decimal.ToDouble(_dryWallet.Value ?? 1000);
+        root["max_open_trades"] = (int)(_maxTrades.Value ?? 3);
+        root["dry_run"] = _dryRun.IsChecked == true;
+        root["timeframe"] = _timeframe.SelectedItem?.ToString() ?? "5m";
+        root["trading_mode"] = _tradingMode.SelectedItem?.ToString() ?? "spot";
+
+        var pairs = new JsonArray();
+        foreach (var pair in (_pairs.Text ?? "").Split(["\r\n", "\n", ",", ";"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            pairs.Add(pair.ToUpperInvariant());
+        }
+
+        root["exchange"]!.AsObject()["pair_whitelist"] = pairs;
+        root["exchange"]!.AsObject()["name"] = _exchangeName.SelectedItem?.ToString() ?? "binance";
+        root["exchange"]!.AsObject()["key"] = _exchangeKey.Text ?? "";
+        root["exchange"]!.AsObject()["secret"] = _exchangeSecret.Text ?? "";
+        root["exchange"]!.AsObject()["enable_ws"] = _exchangeWs.IsChecked == true;
+        var blacklist = new JsonArray();
+        foreach (var pair in (_pairBlacklist.Text ?? "").Split(["\r\n", "\n", ",", ";"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            blacklist.Add(pair);
+        }
+        root["exchange"]!.AsObject()["pair_blacklist"] = blacklist;
+        root["api_server"]!.AsObject()["username"] = _apiUser.Text ?? "";
+        root["api_server"]!.AsObject()["password"] = _apiPassword.Text ?? "";
+
+        var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(ConfigPath(), json, new UTF8Encoding(false));
+        AppendLine("配置已保存：user_data/config.json");
+    }
+
+    private void LoadAiSettings()
+    {
+        _aiProvider.ItemsSource ??= new[] { "DeepSeek", "Kimi", "OpenRouter", "自定义" };
+
+        if (!File.Exists(AiSettingsPath()))
+        {
+            _aiProvider.SelectedItem = "DeepSeek";
+            ApplyProviderDefaults(true);
+            _aiEnabled.IsChecked = false;
+            _aiAutoAnalyze.IsChecked = false;
+            return;
+        }
+
+        var root = JsonNode.Parse(File.ReadAllText(AiSettingsPath()))?.AsObject();
+        _aiProvider.SelectedItem = root?["provider"]?.GetValue<string>() ?? "DeepSeek";
+        _aiBaseUrl.Text = root?["base_url"]?.GetValue<string>() ?? "";
+        _aiModel.Text = root?["model"]?.GetValue<string>() ?? "";
+        _aiApiKey.Text = root?["api_key"]?.GetValue<string>() ?? "";
+        _aiEnabled.IsChecked = root?["enabled"]?.GetValue<bool>() ?? false;
+        _aiAutoAnalyze.IsChecked = root?["auto_analyze"]?.GetValue<bool>() ?? false;
+    }
+
+    private void SaveAiSettings()
+    {
+        var root = new JsonObject
+        {
+            ["provider"] = _aiProvider.SelectedItem?.ToString() ?? "DeepSeek",
+            ["base_url"] = _aiBaseUrl.Text?.Trim() ?? "",
+            ["model"] = _aiModel.Text?.Trim() ?? "",
+            ["api_key"] = _aiApiKey.Text ?? "",
+            ["enabled"] = _aiEnabled.IsChecked == true,
+            ["auto_analyze"] = _aiAutoAnalyze.IsChecked == true
+        };
+
+        File.WriteAllText(AiSettingsPath(), root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+        AppendLine("AI 设置已保存：user_data/ai_settings.local.json");
+    }
+
+    private void ApplyProviderDefaults(bool force)
+    {
+        var provider = _aiProvider.SelectedItem?.ToString() ?? "DeepSeek";
+        var (baseUrl, model) = provider switch
+        {
+            "Kimi" => ("https://api.moonshot.cn/v1", "moonshot-v1-8k"),
+            "OpenRouter" => ("https://openrouter.ai/api/v1", "deepseek/deepseek-chat-v3.1"),
+            "自定义" => ("", ""),
+            _ => ("https://api.deepseek.com/v1", "deepseek-chat")
+        };
+
+        if (force || string.IsNullOrWhiteSpace(_aiBaseUrl.Text)) _aiBaseUrl.Text = baseUrl;
+        if (force || string.IsNullOrWhiteSpace(_aiModel.Text)) _aiModel.Text = model;
+    }
+
+    private async Task TestAiConnectionAsync()
+    {
+        SaveAiSettings();
+        try
+        {
+            var reply = await CallAiAsync("请只回复：连接成功。");
+            AppendLine($"AI 测试回复：{reply}");
+        }
+        catch (Exception ex)
+        {
+            AppendLine($"AI 连接失败：{ex.Message}");
+        }
+    }
+
+    private async Task AnalyzeLastBacktestAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_lastBacktestOutput))
+        {
+            AppendLine("还没有可分析的回测输出。请先运行一次回测。");
+            return;
+        }
+
+        if (_aiEnabled.IsChecked != true)
+        {
+            AppendLine("AI 分析未启用。请先到“AI设置”页启用并保存。");
+            return;
+        }
+
+        SaveAiSettings();
+        var prompt = BuildAiBacktestPrompt(_lastBacktestOutput);
+        var dialog = new AiAnalysisWindow(prompt);
+        dialog.Show(this);
+
+        try
+        {
+            dialog.SetAnswer("正在请求 AI 分析，请等待...");
+            var answer = await CallAiAsync(prompt);
+            dialog.SetAnswer(answer);
+        }
+        catch (Exception ex)
+        {
+            dialog.SetAnswer($"AI 分析失败：{ex.Message}");
+        }
+    }
+
+    private string BuildAiBacktestPrompt(string backtestOutput)
+    {
+        // Only send non-secret strategy and runtime settings to the AI provider.
+        // Exchange API key/secret and Web UI password are intentionally excluded.
+        var config = BuildSafeConfigSummary();
+        var strategy = BuildStrategySummary();
+        var clippedOutput = backtestOutput.Length > 18000 ? backtestOutput[^18000..] : backtestOutput;
+
+        return $"""
+你是一名严谨的量化交易策略分析师。请用中文分析下面这个 Freqtrade 回测结果，要求通俗易懂，适合新手。
+
+请输出这些部分：
+1. 一句话结论：是否适合实盘。
+2. 关键指标解释：总收益、胜率、最大回撤、Profit Factor、Sharpe、交易次数。
+3. 主要问题：指出策略为什么赚钱或亏钱。
+4. 风险：哪些地方可能误导新手。
+5. 下一步建议：给出 3 到 5 条可执行的调整方向。
+
+不要承诺收益，不要建议直接实盘。
+
+【当前策略配置】
+{strategy}
+
+【当前机器人配置】
+{config}
+
+【回测命令】
+{_lastBacktestCommand}
+
+【回测输出】
+{clippedOutput}
+""";
+    }
+
+    private string BuildSafeConfigSummary()
+    {
+        var root = JsonNode.Parse(File.ReadAllText(ConfigPath()))!.AsObject();
+        var pairs = string.Join(", ", root["exchange"]?["pair_whitelist"]?.AsArray().Select(x => x?.GetValue<string>()).Where(x => !string.IsNullOrWhiteSpace(x)) ?? []);
+
+        return $"""
+交易所：{root["exchange"]?["name"]?.GetValue<string>()}
+交易对：{pairs}
+K线周期：{root["timeframe"]?.GetValue<string>()}
+模拟交易：{root["dry_run"]?.GetValue<bool>()}
+每次下单金额：{root["stake_amount"]?.GetValue<decimal>()} {root["stake_currency"]?.GetValue<string>()}
+最多同时持仓：{root["max_open_trades"]?.GetValue<int>()}
+模拟钱包：{root["dry_run_wallet"]?.GetValue<decimal>()}
+""";
+    }
+
+    private string BuildStrategySummary() =>
+        $"""
+策略名：{CurrentStrategyName()}
+买入 RSI 阈值：{_buyRsi.Value}
+卖出 RSI 阈值：{_sellRsi.Value}
+止损：-{_stoploss.Value}%
+立即止盈：{_roi0.Value}%
+30分钟后止盈：{_roi30.Value}%
+60分钟后止盈：{_roi60.Value}%
+""";
+
+    private async Task<string> CallAiAsync(string prompt)
+    {
+        var baseUrl = (_aiBaseUrl.Text ?? "").Trim().TrimEnd('/');
+        var model = (_aiModel.Text ?? "").Trim();
+        var apiKey = _aiApiKey.Text ?? "";
+
+        if (string.IsNullOrWhiteSpace(baseUrl)) throw new InvalidOperationException("请填写 AI 接口地址 Base URL。");
+        if (string.IsNullOrWhiteSpace(model)) throw new InvalidOperationException("请填写模型名。");
+        if (string.IsNullOrWhiteSpace(apiKey)) throw new InvalidOperationException("请填写 API Key。");
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        http.DefaultRequestHeaders.TryAddWithoutValidation("HTTP-Referer", "http://localhost/freqtrade-control-center");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("X-Title", "Freqtrade Control Center");
+
+        // DeepSeek, Kimi and OpenRouter all expose OpenAI-compatible chat completions.
+        // Keeping this generic avoids provider-specific code paths in the UI.
+        var payload = new JsonObject
+        {
+            ["model"] = model,
+            ["temperature"] = 0.2,
+            ["messages"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["role"] = "system",
+                    ["content"] = "你是一个量化交易回测分析助手，只用中文回答，表达要通俗、谨慎、可执行。"
+                },
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = prompt
+                }
+            }
+        };
+
+        using var response = await http.PostAsync($"{baseUrl}/chat/completions", new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json"));
+        var content = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"HTTP {(int)response.StatusCode}: {content}");
+        }
+
+        var root = JsonNode.Parse(content);
+        return root?["choices"]?[0]?["message"]?["content"]?.GetValue<string>() ?? content;
+    }
+
+    private void LoadStrategy()
+    {
+        var path = StrategyPath();
+        if (!File.Exists(path))
+        {
+            RestoreDefaultStrategyInputs();
+            AppendLine($"没有找到策略文件：{Path.GetRelativePath(_repoRoot, path)}");
+            return;
+        }
+
+        var text = File.ReadAllText(path);
+        _buyRsi.Value = ReadInt(text, @"buy_rsi\s*=.*?default=(\d+)", 30);
+        _sellRsi.Value = ReadInt(text, @"sell_rsi\s*=.*?default=(\d+)", 70);
+        _stoploss.Value = Math.Abs(ReadDecimal(text, @"stoploss\s*=\s*(-?\d+(?:\.\d+)?)", -0.10m)) * 100;
+        _roi60.Value = ReadDecimal(text, @"""60""\s*:\s*(\d+(?:\.\d+)?)", 0.01m) * 100;
+        _roi30.Value = ReadDecimal(text, @"""30""\s*:\s*(\d+(?:\.\d+)?)", 0.02m) * 100;
+        _roi0.Value = ReadDecimal(text, @"""0""\s*:\s*(\d+(?:\.\d+)?)", 0.04m) * 100;
+    }
+
+    private void RestoreDefaultStrategyInputs()
+    {
+        _buyRsi.Value = 30;
+        _sellRsi.Value = 70;
+        _stoploss.Value = 10;
+        _roi0.Value = 4;
+        _roi30.Value = 2;
+        _roi60.Value = 1;
+        AppendLine("已恢复界面默认参数。需要点击“保存策略参数”才会写入策略文件。");
+    }
+
+    private void SaveStrategy()
+    {
+        var text = File.ReadAllText(StrategyPath());
+        text = Regex.Replace(text, @"(buy_rsi\s*=.*?default=)\d+", match => $"{match.Groups[1].Value}{(int)(_buyRsi.Value ?? 30)}");
+        text = Regex.Replace(text, @"(sell_rsi\s*=.*?default=)\d+", match => $"{match.Groups[1].Value}{(int)(_sellRsi.Value ?? 70)}");
+        var stoplossRatio = -PercentToRatio(_stoploss.Value ?? 10);
+        text = Regex.Replace(text, @"stoploss\s*=\s*-?\d+(?:\.\d+)?", $"stoploss = {stoplossRatio.ToString("0.####", CultureInfo.InvariantCulture)}");
+        text = Regex.Replace(text, @"""60""\s*:\s*\d+(?:\.\d+)?,", $"\"60\": {PercentToRatio(_roi60.Value ?? 1).ToString("0.####", CultureInfo.InvariantCulture)},");
+        text = Regex.Replace(text, @"""30""\s*:\s*\d+(?:\.\d+)?,", $"\"30\": {PercentToRatio(_roi30.Value ?? 2).ToString("0.####", CultureInfo.InvariantCulture)},");
+        text = Regex.Replace(text, @"""0""\s*:\s*\d+(?:\.\d+)?,", $"\"0\": {PercentToRatio(_roi0.Value ?? 4).ToString("0.####", CultureInfo.InvariantCulture)},");
+        File.WriteAllText(StrategyPath(), text, new UTF8Encoding(false));
+        AppendLine($"策略参数已保存：user_data/strategies/{CurrentStrategyName()}.py");
+    }
+
+    private void RefreshStrategies()
+    {
+        Directory.CreateDirectory(StrategiesDir());
+
+        var strategies = Directory
+            .EnumerateFiles(StrategiesDir(), "*.py")
+            .SelectMany(ReadStrategyClassNames)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        _strategySelect.ItemsSource = strategies;
+        var runtimeStrategy = ReadCurrentStrategyFromCompose();
+        var selected = strategies.FirstOrDefault(x => x == runtimeStrategy)
+            ?? strategies.FirstOrDefault(x => x == "SampleStrategy")
+            ?? strategies.FirstOrDefault();
+
+        if (selected is not null)
+        {
+            _strategySelect.SelectedItem = selected;
+        }
+
+        UpdateSelectedStrategyInfo();
+    }
+
+    private IEnumerable<string> ReadStrategyClassNames(string path)
+    {
+        var text = File.ReadAllText(path);
+        foreach (Match match in Regex.Matches(text, @"class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*IStrategy\s*\)\s*:"))
+        {
+            yield return match.Groups[1].Value;
+        }
+    }
+
+    private string CurrentStrategyName()
+    {
+        var selected = _strategySelect.SelectedItem?.ToString();
+        if (!string.IsNullOrWhiteSpace(selected)) return selected.Trim();
+
+        var fromCompose = ReadCurrentStrategyFromCompose();
+        return string.IsNullOrWhiteSpace(fromCompose) ? "SampleStrategy" : fromCompose;
+    }
+
+    private void CreateStrategyFromSelected()
+    {
+        var newName = (_newStrategyName.Text ?? "").Trim();
+        if (!Regex.IsMatch(newName, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+        {
+            AppendLine("新策略名称不合法。请使用英文、数字、下划线，并且不要以数字开头，例如 MyRsiStrategy。");
+            return;
+        }
+
+        var targetPath = StrategyPath(newName);
+        if (File.Exists(targetPath))
+        {
+            AppendLine($"策略已存在：user_data/strategies/{newName}.py");
+            return;
+        }
+
+        var sourcePath = StrategyPath();
+        if (!File.Exists(sourcePath))
+        {
+            AppendLine($"当前策略文件不存在，无法复制：{Path.GetRelativePath(_repoRoot, sourcePath)}");
+            return;
+        }
+
+        // 新建策略采用复制当前策略的方式，避免新手从空文件开始写 Python。
+        var text = File.ReadAllText(sourcePath);
+        text = Regex.Replace(
+            text,
+            @"class\s+[A-Za-z_][A-Za-z0-9_]*\s*\(\s*IStrategy\s*\)\s*:",
+            $"class {newName}(IStrategy):",
+            RegexOptions.None,
+            TimeSpan.FromSeconds(1));
+
+        File.WriteAllText(targetPath, text, new UTF8Encoding(false));
+        _newStrategyName.Text = "";
+        RefreshStrategies();
+        _strategySelect.SelectedItem = newName;
+        LoadStrategy();
+        UpdateSelectedStrategyInfo();
+        AppendLine($"已新建策略：user_data/strategies/{newName}.py。回测和运行前请先检查参数。");
+    }
+
+    private void SetSelectedStrategyAsRuntime()
+    {
+        var strategy = CurrentStrategyName();
+        var composePath = Path.Combine(_repoRoot, "docker-compose.yml");
+        if (!File.Exists(composePath))
+        {
+            AppendLine("没有找到 docker-compose.yml，无法设置机器人运行策略。");
+            return;
+        }
+
+        var text = File.ReadAllText(composePath);
+        var updated = Regex.IsMatch(text, @"--strategy\s+\S+")
+            ? Regex.Replace(text, @"--strategy\s+\S+", $"--strategy {strategy}")
+            : text.TrimEnd() + $"{Environment.NewLine}      --strategy {strategy}{Environment.NewLine}";
+
+        File.WriteAllText(composePath, updated, new UTF8Encoding(false));
+        UpdateSelectedStrategyInfo();
+        AppendLine($"已设置机器人运行策略：{strategy}。如果机器人正在运行，请重启后生效。");
+    }
+
+    private string ReadCurrentStrategyFromCompose()
+    {
+        var composePath = Path.Combine(_repoRoot, "docker-compose.yml");
+        if (!File.Exists(composePath)) return "";
+
+        var match = Regex.Match(File.ReadAllText(composePath), @"--strategy\s+([A-Za-z_][A-Za-z0-9_]*)");
+        return match.Success ? match.Groups[1].Value : "";
+    }
+
+    private void UpdateSelectedStrategyInfo()
+    {
+        var strategy = CurrentStrategyName();
+        var runtime = ReadCurrentStrategyFromCompose();
+        var file = Path.GetRelativePath(_repoRoot, StrategyPath(strategy));
+        _selectedStrategyInfo.Text = $"当前下拉选择：{strategy}。机器人启动策略：{(string.IsNullOrWhiteSpace(runtime) ? "未配置" : runtime)}。策略文件：{file}";
+    }
+
+    private static decimal PercentToRatio(decimal value) => value / 100m;
+
+    private static int ReadInt(string text, string pattern, int fallback) =>
+        Regex.Match(text, pattern).Success ? int.Parse(Regex.Match(text, pattern).Groups[1].Value, CultureInfo.InvariantCulture) : fallback;
+
+    private static decimal ReadDecimal(string text, string pattern, decimal fallback) =>
+        Regex.Match(text, pattern).Success ? decimal.Parse(Regex.Match(text, pattern).Groups[1].Value, CultureInfo.InvariantCulture) : fallback;
+
+    private async Task<string> RunProcessAsync(string fileName, string arguments)
+    {
+        var startInfo = new ProcessStartInfo(fileName, arguments)
+        {
+            WorkingDirectory = _repoRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        using var process = Process.Start(startInfo)!;
+        var stdout = await process.StandardOutput.ReadToEndAsync();
+        var stderr = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return string.IsNullOrWhiteSpace(stderr) ? stdout : stdout + Environment.NewLine + stderr;
+    }
+
+    private async Task<string> RunProcessStreamingAsync(string fileName, string arguments)
+    {
+        var startInfo = new ProcessStartInfo(fileName, arguments)
+        {
+            WorkingDirectory = _repoRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        var output = new StringBuilder();
+        using var process = Process.Start(startInfo)!;
+
+        async Task ReadLinesAsync(StreamReader reader)
+        {
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                output.AppendLine(line);
+                AppendLine(line);
+            }
+        }
+
+        await Task.WhenAll(ReadLinesAsync(process.StandardOutput), ReadLinesAsync(process.StandardError));
+        await process.WaitForExitAsync();
+
+        if (process.ExitCode != 0)
+        {
+            AppendLine($"命令执行失败，退出码：{process.ExitCode}");
+        }
+
+        return output.ToString();
+    }
+
+    private void AppendBacktestSummary(string output)
+    {
+        if (!output.Contains("SUMMARY METRICS", StringComparison.OrdinalIgnoreCase))
+        {
+            AppendLine("没有识别到完整回测结果。请检查上面的英文输出，或打开 user_data/backtest_results 查看结果文件。");
+            return;
+        }
+
+        var metrics = ParseBacktestMetrics(output);
+        if (metrics.Count == 0)
+        {
+            AppendLine("回测完成，但没有解析出关键指标。结果文件已保存在 user_data/backtest_results。");
+            return;
+        }
+
+        var summary = new StringBuilder();
+        summary.AppendLine("========== 中文回测摘要 ==========");
+        AppendMetric(summary, metrics, "Backtesting from", "开始时间");
+        AppendMetric(summary, metrics, "Backtesting to", "结束时间");
+        AppendMetric(summary, metrics, "Total/Daily Avg Trades", "总交易数 / 日均交易数");
+        AppendMetric(summary, metrics, "Starting balance", "初始资金");
+        AppendMetric(summary, metrics, "Final balance", "结束资金");
+        AppendMetric(summary, metrics, "Absolute profit", "绝对收益");
+        AppendMetric(summary, metrics, "Total profit %", "总收益率");
+        AppendMetric(summary, metrics, "Profit factor", "盈亏因子");
+        AppendMetric(summary, metrics, "Sharpe", "夏普比率");
+        AppendMetric(summary, metrics, "Absolute drawdown", "最大回撤");
+        AppendMetric(summary, metrics, "Market change", "同期市场变化");
+        summary.AppendLine();
+        summary.AppendLine(BuildBacktestVerdict(metrics));
+        summary.AppendLine("结果文件位置：user_data/backtest_results");
+        summary.AppendLine("==================================");
+        AppendLine(summary.ToString());
+    }
+
+    private static Dictionary<string, string> ParseBacktestMetrics(string output)
+    {
+        var metrics = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match match in Regex.Matches(output, @"│\s*([^│]+?)\s*│\s*([^│]+?)\s*│"))
+        {
+            var key = match.Groups[1].Value.Trim();
+            var value = match.Groups[2].Value.Trim();
+            if (!string.IsNullOrWhiteSpace(key) && !metrics.ContainsKey(key))
+            {
+                metrics[key] = value;
+            }
+        }
+
+        return metrics;
+    }
+
+    private static void AppendMetric(StringBuilder summary, Dictionary<string, string> metrics, string key, string label)
+    {
+        if (metrics.TryGetValue(key, out var value))
+        {
+            summary.AppendLine($"{label}：{value}");
+        }
+    }
+
+    private static string BuildBacktestVerdict(Dictionary<string, string> metrics)
+    {
+        var profitText = metrics.GetValueOrDefault("Total profit %", "0");
+        var factorText = metrics.GetValueOrDefault("Profit factor", "0");
+        var profit = ExtractDecimal(profitText);
+        var factor = ExtractDecimal(factorText);
+
+        if (profit <= 0 || factor < 1)
+        {
+            return "判断：这次回测不适合实盘。总收益为负或盈亏因子小于 1，说明亏损大于盈利。";
+        }
+
+        if (profit > 0 && factor >= 1.2m)
+        {
+            return "判断：结果有进一步观察价值，但仍需要做更长周期回测和模拟交易。";
+        }
+
+        return "判断：结果偏弱，建议继续调整策略并扩大回测周期。";
+    }
+
+    private static decimal ExtractDecimal(string text)
+    {
+        var match = Regex.Match(text, @"-?\d+(?:\.\d+)?");
+        return match.Success ? decimal.Parse(match.Value, CultureInfo.InvariantCulture) : 0;
+    }
+
+    private void AppendLine(string text)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var line = $"[{DateTime.Now:HH:mm:ss}] {text.Trim()}{Environment.NewLine}{Environment.NewLine}";
+            foreach (var output in _outputBoxes)
+            {
+                output.Text += line;
+                output.CaretIndex = output.Text.Length;
+            }
+        });
+    }
+
+    private string ConfigPath() => Path.Combine(_repoRoot, "user_data", "config.json");
+    private string StrategiesDir() => Path.Combine(_repoRoot, "user_data", "strategies");
+    private string StrategyPath() => StrategyPath(CurrentStrategyName());
+    private string StrategyPath(string strategyName) => Path.Combine(StrategiesDir(), $"{strategyName}.py");
+    private string AiSettingsPath() => Path.Combine(_repoRoot, "user_data", "ai_settings.local.json");
+
+    private static void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    private static void OpenFolder(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    private static void OpenFile(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+
+    private static string FindRepoRoot()
+    {
+        var current = AppContext.BaseDirectory;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (File.Exists(Path.Combine(current, "docker-compose.yml")) && Directory.Exists(Path.Combine(current, "user_data")))
+            {
+                return current;
+            }
+
+            current = Directory.GetParent(current)?.FullName ?? "";
+        }
+
+        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+    }
+}
+
+internal static class ControlExtensions
+{
+    public static T Also<T>(this T value, Action<T> action)
+    {
+        action(value);
+        return value;
+    }
+}
