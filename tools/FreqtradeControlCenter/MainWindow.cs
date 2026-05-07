@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using System.Net.Http.Headers;
 using Avalonia;
@@ -15,6 +16,12 @@ namespace FreqtradeControlCenter;
 
 public sealed class MainWindow : Window
 {
+    private static readonly JsonSerializerOptions JsonWriteOptions = new()
+    {
+        WriteIndented = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+    };
+
     private readonly string _repoRoot;
     private readonly List<TextBox> _outputBoxes = [];
     private readonly TextBlock _status = new() { Text = "状态：正在读取", FontWeight = FontWeight.SemiBold };
@@ -586,7 +593,7 @@ public sealed class MainWindow : Window
         root["api_server"]!.AsObject()["username"] = _apiUser.Text ?? "";
         root["api_server"]!.AsObject()["password"] = _apiPassword.Text ?? "";
 
-        var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        var json = root.ToJsonString(JsonWriteOptions);
         File.WriteAllText(ConfigPath(), json, new UTF8Encoding(false));
         AppendLine("配置已保存：user_data/config.json");
     }
@@ -625,7 +632,7 @@ public sealed class MainWindow : Window
             ["auto_analyze"] = _aiAutoAnalyze.IsChecked == true
         };
 
-        File.WriteAllText(AiSettingsPath(), root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+        File.WriteAllText(AiSettingsPath(), root.ToJsonString(JsonWriteOptions), new UTF8Encoding(false));
         AppendLine("AI 设置已保存：user_data/ai_settings.local.json");
     }
 
