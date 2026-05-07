@@ -1,235 +1,255 @@
-# ![freqtrade](https://raw.githubusercontent.com/freqtrade/freqtrade/develop/docs/assets/freqtrade_poweredby.svg)
+# Freqtrade 中文量化交易控制台
 
-[![Freqtrade CI](https://github.com/freqtrade/freqtrade/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/freqtrade/freqtrade/actions/workflows/ci.yml)
-[![DOI](https://joss.theoj.org/papers/10.21105/joss.04864/status.svg)](https://doi.org/10.21105/joss.04864)
-[![codecov](https://codecov.io/gh/freqtrade/freqtrade/branch/develop/graph/badge.svg?token=AD5BG3ATKI)](https://codecov.io/gh/freqtrade/freqtrade)
-[![Documentation](https://readthedocs.org/projects/freqtrade/badge/)](https://www.freqtrade.io)
-[![Discord Server](https://img.shields.io/badge/Freqtrade_Discord-4E4E4E?logo=discord)](https://discord.gg/p7nuUNVfP7)
+这是一个基于 [Freqtrade](https://www.freqtrade.io/) 的量化交易机器人项目，并额外集成了一个中文 Avalonia 桌面端控制台。
 
-Freqtrade is a free and open source crypto trading bot written in Python. It is designed to support all major exchanges and be controlled via Telegram or webUI. It contains backtesting, plotting and money management tools as well as strategy optimization by machine learning.
+项目目标是让不熟悉命令行和英文界面的用户，也能通过中文界面完成常用操作：
 
-![freqtrade](https://raw.githubusercontent.com/freqtrade/freqtrade/develop/docs/assets/freqtrade-screenshot.png)
+- 启动、停止、重启 Freqtrade
+- 打开 Web UI
+- 修改常用机器人配置
+- 配置币安等交易所 API
+- 下载历史行情数据
+- 运行回测并查看中文摘要
+- 选择、新建、删除和切换策略
+- 调整策略参数
+- 调用 DeepSeek、Kimi、OpenRouter 等 AI 分析回测结果
 
-## Disclaimer
+重要说明：本项目用于学习和模拟交易，不保证盈利。新手必须先保持 `dry_run: true` 模拟交易，不要直接实盘。
 
-This software is for educational purposes only. Do not risk money which
-you are afraid to lose. USE THE SOFTWARE AT YOUR OWN RISK. THE AUTHORS
-AND ALL AFFILIATES ASSUME NO RESPONSIBILITY FOR YOUR TRADING RESULTS.
+## 当前项目状态
 
-Always start by running a trading bot in Dry-Run and do not engage money
-before you understand how it works and what profit/loss you should
-expect.
+| 项目 | 当前配置 |
+| --- | --- |
+| 启动方式 | Docker Compose |
+| 机器人容器名 | `freqtrade` |
+| Web UI 地址 | `http://127.0.0.1:8080` |
+| 默认 Web UI 用户名 | `freqtrader` |
+| 默认 Web UI 密码 | `freqtrader` |
+| 默认交易所 | Binance |
+| 默认交易模式 | 现货 `spot` |
+| 默认交易对 | `BTC/USDT`, `ETH/USDT` |
+| 默认 K 线周期 | `5m` |
+| 默认策略 | `SampleStrategy` |
+| 默认模式 | 模拟交易 `dry_run: true` |
 
-We strongly recommend you to have coding and Python knowledge. Do not
-hesitate to read the source code and understand the mechanism of this bot.
+## 推荐使用方式：中文桌面端
 
-## Supported Exchange marketplaces
+在项目根目录运行：
 
-Please read the [exchange-specific notes](https://www.freqtrade.io/en/stable/exchanges/) to learn about special configurations that maybe needed for each exchange.
-
-### Supported Spot Exchanges
-
-- [X] [Binance](https://www.binance.com/)
-- [X] [BingX](https://bingx.com/invite/0EM9RX)
-- [X] [Bitget](https://www.bitget.com/)
-- [X] [Bitmart](https://bitmart.com/)
-- [X] [Bybit](https://bybit.com/)
-- [X] [Gate.io](https://www.gate.io/ref/6266643)
-- [X] [HTX](https://www.htx.com/)
-- [X] [Hyperliquid](https://hyperliquid.xyz/) (A decentralized exchange, or DEX)
-- [X] [Kraken](https://kraken.com/)
-- [X] [OKX](https://okx.com/)
-- [X] [MyOKX](https://okx.com/) (OKX EEA)
-- [ ] [potentially many others](https://github.com/ccxt/ccxt/). _(We cannot guarantee they will work)_
-
-### Supported Futures Exchanges
-
-- [X] [Binance](https://www.binance.com/)
-- [X] [Bitget](https://www.bitget.com/)
-- [X] [Gate.io](https://www.gate.io/ref/6266643)
-- [X] [Hyperliquid](https://hyperliquid.xyz/) (A decentralized exchange, or DEX)
-- [X] [OKX](https://okx.com/)
-- [X] [Bybit](https://bybit.com/)
-- [X] [Kraken](https://www.kraken.com/features/futures)
-
-Please make sure to read the [exchange specific notes](https://www.freqtrade.io/en/stable/exchanges/), as well as the [trading with leverage](https://www.freqtrade.io/en/stable/leverage/) documentation before diving in.
-
-### Community tested
-
-Exchanges confirmed working by the community:
-
-- [X] [Bitvavo](https://bitvavo.com/)
-- [X] [Kucoin](https://www.kucoin.com/)
-
-## Documentation
-
-We invite you to read the bot documentation to ensure you understand how the bot is working.
-
-Please find the complete documentation on the [freqtrade website](https://www.freqtrade.io).
-
-## Features
-
-- [x] **Based on Python 3.11+**: For botting on any operating system - Windows, macOS and Linux.
-- [x] **Persistence**: Persistence is achieved through sqlite.
-- [x] **Dry-run**: Run the bot without paying money.
-- [x] **Backtesting**: Run a simulation of your buy/sell strategy.
-- [x] **Strategy Optimization by machine learning**: Use machine learning to optimize your buy/sell strategy parameters with real exchange data.
-- [X] **Adaptive prediction modeling**: Build a smart strategy with FreqAI that self-trains to the market via adaptive machine learning methods. [Learn more](https://www.freqtrade.io/en/stable/freqai/)
-- [x] **Whitelist crypto-currencies**: Select which crypto-currency you want to trade or use dynamic whitelists.
-- [x] **Blacklist crypto-currencies**: Select which crypto-currency you want to avoid.
-- [x] **Builtin WebUI**: Builtin web UI to manage your bot.
-- [x] **Manageable via Telegram**: Manage the bot with Telegram.
-- [x] **Display profit/loss in fiat**: Display your profit/loss in fiat currency.
-- [x] **Performance status report**: Provide a performance status of your current trades.
-
-## Quick start
-
-Please refer to the [Docker Quickstart documentation](https://www.freqtrade.io/en/stable/docker_quickstart/) on how to get started quickly.
-
-For further (native) installation methods, please refer to the [Installation documentation page](https://www.freqtrade.io/en/stable/installation/).
-
-## Basic Usage
-
-### Bot commands
-
-```
-usage: freqtrade [-h] [-V]
-                 {trade,create-userdir,new-config,show-config,new-strategy,download-data,convert-data,convert-trade-data,trades-to-ohlcv,list-data,backtesting,backtesting-show,backtesting-analysis,edge,hyperopt,hyperopt-list,hyperopt-show,list-exchanges,list-markets,list-pairs,list-strategies,list-hyperoptloss,list-freqaimodels,list-timeframes,show-trades,test-pairlist,convert-db,install-ui,plot-dataframe,plot-profit,webserver,strategy-updater,lookahead-analysis,recursive-analysis}
-                 ...
-
-Free, open source crypto trading bot
-
-positional arguments:
-  {trade,create-userdir,new-config,show-config,new-strategy,download-data,convert-data,convert-trade-data,trades-to-ohlcv,list-data,backtesting,backtesting-show,backtesting-analysis,edge,hyperopt,hyperopt-list,hyperopt-show,list-exchanges,list-markets,list-pairs,list-strategies,list-hyperoptloss,list-freqaimodels,list-timeframes,show-trades,test-pairlist,convert-db,install-ui,plot-dataframe,plot-profit,webserver,strategy-updater,lookahead-analysis,recursive-analysis}
-    trade               Trade module.
-    create-userdir      Create user-data directory.
-    new-config          Create new config
-    show-config         Show resolved config
-    new-strategy        Create new strategy
-    download-data       Download backtesting data.
-    convert-data        Convert candle (OHLCV) data from one format to
-                        another.
-    convert-trade-data  Convert trade data from one format to another.
-    trades-to-ohlcv     Convert trade data to OHLCV data.
-    list-data           List downloaded data.
-    backtesting         Backtesting module.
-    backtesting-show    Show past Backtest results
-    backtesting-analysis
-                        Backtest Analysis module.
-    hyperopt            Hyperopt module.
-    hyperopt-list       List Hyperopt results
-    hyperopt-show       Show details of Hyperopt results
-    list-exchanges      Print available exchanges.
-    list-markets        Print markets on exchange.
-    list-pairs          Print pairs on exchange.
-    list-strategies     Print available strategies.
-    list-hyperoptloss   Print available hyperopt loss functions.
-    list-freqaimodels   Print available freqAI models.
-    list-timeframes     Print available timeframes for the exchange.
-    show-trades         Show trades.
-    test-pairlist       Test your pairlist configuration.
-    convert-db          Migrate database to different system
-    install-ui          Install FreqUI
-    plot-dataframe      Plot candles with indicators.
-    plot-profit         Generate plot showing profits.
-    webserver           Webserver module.
-    strategy-updater    updates outdated strategy files to the current version
-    lookahead-analysis  Check for potential look ahead bias.
-    recursive-analysis  Check for potential recursive formula issue.
-
-options:
-  -h, --help            show this help message and exit
-  -V, --version         show program's version number and exit
+```powershell
+.\启动中文桌面控制台.ps1
 ```
 
-### Telegram RPC commands
+也可以直接打开发布后的 exe：
 
-Telegram is not mandatory. However, this is a great way to control your bot. More details and the full command list on the [documentation](https://www.freqtrade.io/en/stable/telegram-usage/)
+```text
+tools\FreqtradeControlCenter\bin\Release\net8.0\win-x64\publish\FreqtradeControlCenter.exe
+```
 
-- `/start`: Starts the trader.
-- `/stop`: Stops the trader.
-- `/stopentry`: Stop entering new trades.
-- `/status <trade_id>|[table]`: Lists all or specific open trades.
-- `/profit [<n>]`: Lists cumulative profit from all finished trades, over the last n days.
-- `/profit_long [<n>]`: Lists cumulative profit from all finished long trades, over the last n days.
-- `/profit_short [<n>]`: Lists cumulative profit from all finished short trades, over the last n days.
-- `/forceexit <trade_id>|all`: Instantly exits the given trade (Ignoring `minimum_roi`).
-- `/fx <trade_id>|all`: Alias to `/forceexit`
-- `/performance`: Show performance of each finished trade grouped by pair
-- `/balance`: Show account balance per currency.
-- `/daily <n>`: Shows profit or loss per day, over the last n days.
-- `/help`: Show help message.
-- `/version`: Show version.
+如果需要重新编译桌面端：
 
+```powershell
+dotnet build tools\FreqtradeControlCenter\FreqtradeControlCenter.csproj
+dotnet publish tools\FreqtradeControlCenter\FreqtradeControlCenter.csproj -c Release -r win-x64 --self-contained false
+```
 
-## Development branches
+## 桌面端主要功能
 
-The project is currently setup in two main branches:
+### 运行控制
 
-- `develop` - This branch has often new features, but might also contain breaking changes. We try hard to keep this branch as stable as possible.
-- `stable` - This branch contains the latest stable release. This branch is generally well tested.
-- `feat/*` - These are feature branches, which are being worked on heavily. Please don't use these unless you want to test a specific feature.
+- 启动机器人
+- 停止机器人
+- 重启机器人
+- 刷新 Docker 状态
+- 打开网页控制台
+- 查看日志输出
 
-## Support
+### 常用配置
 
-### Help / Discord
+- 交易对列表
+- K 线周期
+- 每次下单金额
+- 模拟钱包金额
+- 最多同时持仓数量
+- Web UI 用户名和密码
+- 是否开启模拟交易
 
-For any questions not covered by the documentation or for further information about the bot, or to simply engage with like-minded individuals, we encourage you to join the Freqtrade [discord server](https://discord.gg/p7nuUNVfP7).
+### 交易所 / 币安配置
 
-### [Bugs / Issues](https://github.com/freqtrade/freqtrade/issues?q=is%3Aissue)
+界面可以填写：
 
-If you discover a bug in the bot, please
-[search the issue tracker](https://github.com/freqtrade/freqtrade/issues?q=is%3Aissue)
-first. If it hasn't been reported, please
-[create a new issue](https://github.com/freqtrade/freqtrade/issues/new/choose) and
-ensure you follow the template guide so that the team can assist you as
-quickly as possible.
+- 交易所名称
+- 交易模式，现货或合约
+- API Key
+- API Secret
+- 交易黑名单
+- 是否启用 WebSocket
 
-For every [issue](https://github.com/freqtrade/freqtrade/issues/new/choose) created, kindly follow up and mark satisfaction or reminder to close issue when equilibrium ground is reached.
+注意：这里填写的是交易所后台创建的 API Key，不是币安登录密码。新手建议 API 只开读取权限，确认策略稳定前不要打开真实交易权限。
 
---Maintain github's [community policy](https://docs.github.com/en/site-policy/github-terms/github-community-code-of-conduct)--
+### 策略管理
 
-### [Feature Requests](https://github.com/freqtrade/freqtrade/labels/enhancement)
+策略文件放在：
 
-Have you a great idea to improve the bot you want to share? Please,
-first search if this feature was not [already discussed](https://github.com/freqtrade/freqtrade/labels/enhancement).
-If it hasn't been requested, please
-[create a new request](https://github.com/freqtrade/freqtrade/issues/new/choose)
-and ensure you follow the template guide so that it does not get lost
-in the bug reports.
+```text
+user_data/strategies/
+```
 
-### [Pull Requests](https://github.com/freqtrade/freqtrade/pulls)
+桌面端策略页按 4 步组织：
 
-Feel like the bot is missing a feature? We welcome your pull requests!
+1. 选择要操作的策略
+2. 复制当前策略并新建副本
+3. 调整当前策略参数
+4. 删除不用的策略
 
-Please read the
-[Contributing document](https://github.com/freqtrade/freqtrade/blob/develop/CONTRIBUTING.md)
-to understand the requirements before sending your pull-requests.
+新建策略的逻辑不是自动生成赚钱策略，而是复制当前选中的策略文件，并把策略类名改成新名字。
 
-Coding is not a necessity to contribute - maybe start with improving the documentation?
-Issues labeled [good first issue](https://github.com/freqtrade/freqtrade/labels/good%20first%20issue) can be good first contributions, and will help get you familiar with the codebase.
+例如：
 
-**Note** before starting any major new feature work, *please open an issue describing what you are planning to do* or talk to us on [discord](https://discord.gg/p7nuUNVfP7) (please use the #dev channel for this). This will ensure that interested parties can give valuable feedback on the feature, and let others know that you are working on it.
+1. 当前选择 `SampleStrategy`
+2. 输入新策略名 `MyRsiStrategy`
+3. 点击“复制当前策略并新建”
+4. 程序生成 `user_data/strategies/MyRsiStrategy.py`
+5. 后续可以单独调整这个策略参数，不影响 `SampleStrategy`
 
-**Important:** Always create your PR against the `develop` branch, not `stable`.
+删除策略有保护规则：
 
-## Requirements
+- 最后一个策略不能删除
+- 机器人正在运行的策略不能直接删除
+- 如果要删除正在运行的策略，先把另一个策略设为机器人运行策略
 
-### Up-to-date clock
+### 回测和 AI 分析
 
-The clock must be accurate, synchronized to a NTP server very frequently to avoid problems with communication to the exchanges.
+桌面端支持：
 
-### Minimum hardware required
+- 下载历史数据
+- 运行回测
+- 回测并导出交易
+- 自动解析回测输出，生成中文摘要
+- 将当前策略配置、测试范围和回测结果发送给 AI 分析
+- AI 分析窗口会显示发送的问题和 AI 回复
 
-To run this bot we recommend you a cloud instance with a minimum of:
+AI 设置保存在：
 
-- Minimal (advised) system requirements: 2GB RAM, 1GB disk space, 2vCPU
+```text
+user_data/ai_settings.local.json
+```
 
-### Software requirements
+这个文件默认不提交到 GitHub。
 
-- [Python >= 3.11](http://docs.python-guide.org/en/latest/starting/installation/)
-- [pip](https://pip.pypa.io/en/stable/installing/)
-- [git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git)
-- [TA-Lib](https://ta-lib.github.io/ta-lib-python/)
-- [virtualenv](https://virtualenv.pypa.io/en/stable/installation.html) (Recommended)
-- [Docker](https://www.docker.com/products/docker) (Recommended)
+## 手动 Docker 命令
+
+如果不用桌面端，也可以手动执行命令。
+
+启动：
+
+```powershell
+docker compose up -d
+```
+
+停止：
+
+```powershell
+docker compose down
+```
+
+重启：
+
+```powershell
+docker compose restart freqtrade
+```
+
+查看状态：
+
+```powershell
+docker compose ps
+```
+
+查看日志：
+
+```powershell
+docker compose logs --tail=100
+```
+
+下载历史数据：
+
+```powershell
+docker compose run --rm freqtrade download-data --config /freqtrade/user_data/config.json --timeframes 5m --days 180
+```
+
+运行回测：
+
+```powershell
+docker compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json --strategy SampleStrategy
+```
+
+导出回测交易：
+
+```powershell
+docker compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json --strategy SampleStrategy --export trades
+```
+
+## 目录说明
+
+| 路径 | 作用 |
+| --- | --- |
+| `docker-compose.yml` | Docker 启动配置 |
+| `user_data/config.json` | 本地机器人配置，包含交易所、交易对、Web UI 等，不提交 |
+| `user_data/strategies/` | 策略文件目录 |
+| `user_data/frequi_zh/` | 中文化 Web UI 静态文件 |
+| `user_data/data/` | 下载的历史行情数据，不提交 |
+| `user_data/backtest_results/` | 回测结果，不提交 |
+| `user_data/logs/` | 运行日志，不提交 |
+| `user_data/tradesv3.sqlite` | 本地交易数据库，不提交 |
+| `tools/FreqtradeControlCenter/` | Avalonia 中文桌面端源码 |
+| `docs/中文操作手册.md` | 更详细的新手操作文档 |
+
+## GitHub 提交说明
+
+本仓库会提交：
+
+- Freqtrade 项目代码
+- Docker Compose 配置
+- 中文桌面端源码
+- 中文 Web UI 覆盖文件
+- 示例策略文件
+- 中文操作文档
+
+本仓库不会提交：
+
+- `user_data/config.json`
+- API Key / Secret
+- AI Key
+- 本地 SQLite 数据库
+- 日志文件
+- 历史行情数据
+- 回测结果
+- 桌面端 `bin/`、`obj/` 编译产物
+
+## 风险提示
+
+量化交易不等于稳定赚钱。回测赚钱不代表实盘赚钱，常见风险包括：
+
+- 过拟合历史数据
+- 手续费和滑点影响
+- 极端行情导致止损失效
+- API 或网络异常
+- 策略逻辑错误
+- 交易所规则变化
+
+建议流程：
+
+1. 先学习策略逻辑
+2. 小范围下载数据
+3. 多时间段回测
+4. 保持模拟交易观察
+5. 确认风险后再考虑小资金实盘
+
+不要投入无法承受损失的资金。
+
+## 上游项目
+
+本项目基于 Freqtrade 二次整理和扩展。
+
+- Freqtrade 官网：<https://www.freqtrade.io/>
+- Freqtrade GitHub：<https://github.com/freqtrade/freqtrade>
