@@ -42,6 +42,7 @@ public sealed class MainWindow : Window
     private readonly NumericUpDown _downloadDays = new() { Minimum = 1, Maximum = 3000, Value = 180, Increment = 10 };
     private readonly ComboBox _downloadTimeframe = new();
     private readonly TextBox _timerange = new() { Watermark = "例如 20251107-20260506，可留空" };
+    private readonly TextBlock _localDataInfo = new() { Text = "还没有检查本地数据。建议回测前先点“检查本地数据”。", Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
     private readonly NumericUpDown _buyRsi = new() { Minimum = 1, Maximum = 50, Increment = 1 };
     private readonly NumericUpDown _sellRsi = new() { Minimum = 50, Maximum = 100, Increment = 1 };
     private readonly NumericUpDown _stoploss = new() { Minimum = 1, Maximum = 50, Increment = 0.5m, FormatString = "0.##" };
@@ -314,7 +315,14 @@ public sealed class MainWindow : Window
                         Button("全选策略", SelectAllBacktestStrategies),
                         Button("清空选择", ClearBacktestStrategies))),
                 Card(
-                    "2. 下载数据并运行回测",
+                    "2. 查看本地已有回测数据",
+                    "回测只能使用已经下载到 user_data/data 里的历史数据。先检查这里，能看到每个交易对、K线周期、开始时间、结束时间和K线数量。",
+                    _localDataInfo,
+                    ButtonRow(
+                        Button("检查本地数据", CheckLocalDataAsync),
+                        Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data"))))),
+                Card(
+                    "3. 下载数据并运行回测",
                     "时间范围可以留空；如果填写，格式类似 20251107-20260506。多策略回测结束后，会在输出底部追加中文对比摘要。",
                     FormRow("下载天数", _downloadDays),
                     FormRow("下载K线周期", _downloadTimeframe),
@@ -497,6 +505,7 @@ public sealed class MainWindow : Window
         ToolTip.SetTip(_downloadDays, "下载多少天历史行情。回测只能使用已经下载的数据。");
         ToolTip.SetTip(_downloadTimeframe, "要下载的K线周期，需要和策略周期一致或包含策略需要的周期。");
         ToolTip.SetTip(_timerange, "限制回测时间范围。例如 20251107-20260506 表示从 2025-11-07 到 2026-05-06。留空则使用已有数据范围。");
+        ToolTip.SetTip(_localDataInfo, "本地已有历史数据范围。回测不会自动凭空产生数据，必须先下载到这里。");
         ToolTip.SetTip(_backtestStrategyChecks, "勾选要参与回测的策略。勾多个时会自动使用 Freqtrade 的 --strategy-list 做对比。");
         ToolTip.SetTip(_strategySelect, "选择当前要查看、修改、回测的策略。这里会读取 user_data/strategies 里的策略文件。");
         ToolTip.SetTip(_newStrategyName, "输入一个英文策略名后点击新建策略，会复制当前策略并改成新名字。只能使用英文字母、数字和下划线，且不能以数字开头。");
@@ -544,6 +553,14 @@ public sealed class MainWindow : Window
         var timeframe = _downloadTimeframe.SelectedItem?.ToString() ?? "5m";
         var days = (int)(_downloadDays.Value ?? 180);
         await RunDockerAsync($"compose run --rm freqtrade download-data --config /freqtrade/user_data/config.json --timeframes {timeframe} --days {days}");
+        await CheckLocalDataAsync();
+    }
+
+    private async Task CheckLocalDataAsync()
+    {
+        var result = await RunDockerForResultAsync("compose run --rm freqtrade list-data --config /freqtrade/user_data/config.json --show-timerange");
+        AppendLocalDataSummary(result);
+        await RefreshStatusAsync();
     }
 
     private async Task BacktestAsync(bool exportTrades)
@@ -564,6 +581,7 @@ public sealed class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(_timerange.Text)) args += $" --timerange {_timerange.Text.Trim()}";
         if (exportTrades) args += " --export trades";
         _lastBacktestCommand = $"docker {args}";
+        AppendPlannedBacktestDataUsage(strategies);
         var result = await RunDockerForResultAsync(args);
         _lastBacktestOutput = result;
         AppendBacktestSummary(result);
@@ -1215,6 +1233,80 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
         AppendLine(summary.ToString());
         AppendStrategyComparisonSummary(output);
     }
+
+    private void AppendLocalDataSummary(string output)
+    {
+        var rows = ParseLocalDataRows(output);
+        if (rows.Count == 0)
+        {
+            _localDataInfo.Text = "没有解析到本地历史数据。请先下载数据，或检查 user_data/data 目录。";
+            AppendLine(_localDataInfo.Text);
+            return;
+        }
+
+        var summary = new StringBuilder();
+        summary.AppendLine("========== 本地回测数据 ==========");
+        foreach (var row in rows)
+        {
+            summary.AppendLine($"{row.Pair}，{row.Timeframe}，{row.CandleType}，{row.From} 到 {row.To}，{row.Candles} 根K线");
+        }
+        summary.AppendLine("================================");
+
+        var compact = string.Join("；", rows.Select(row => $"{row.Pair} {row.Timeframe}: {row.From} 到 {row.To}"));
+        _localDataInfo.Text = $"已找到 {rows.Count} 组本地数据：{compact}";
+        AppendLine(summary.ToString());
+    }
+
+    private void AppendPlannedBacktestDataUsage(IReadOnlyCollection<string> strategies)
+    {
+        var pairs = (_pairs.Text ?? "")
+            .Split(["\r\n", "\n", ",", ";"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(pair => pair.ToUpperInvariant())
+            .ToList();
+        var timeframe = _timeframe.SelectedItem?.ToString() ?? _downloadTimeframe.SelectedItem?.ToString() ?? "5m";
+        var timerange = string.IsNullOrWhiteSpace(_timerange.Text) ? "未限制，使用本地数据可用范围" : _timerange.Text.Trim();
+
+        AppendLine($"""
+========== 本次回测将使用 ==========
+策略：{string.Join(", ", strategies)}
+交易对：{string.Join(", ", pairs.DefaultIfEmpty("配置中未读取到交易对"))}
+K线周期：{timeframe}
+时间范围：{timerange}
+说明：实际可用时间以“检查本地数据”显示的 From/To 为准；策略自身 timeframe 或配置 timeframe 可能会影响最终使用周期。
+================================
+""");
+    }
+
+    private static List<LocalDataRow> ParseLocalDataRows(string output)
+    {
+        var rows = new List<LocalDataRow>();
+        foreach (var line in output.Split(["\r\n", "\n"], StringSplitOptions.None))
+        {
+            if (!line.Contains('│')) continue;
+
+            var columns = line
+                .Split('│')
+                .Select(part => part.Trim())
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .ToList();
+
+            if (columns.Count < 6) continue;
+            if (columns[0].Equals("Pair", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!int.TryParse(columns[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out var candles)) continue;
+
+            rows.Add(new LocalDataRow(columns[0], columns[1], columns[2], columns[3], columns[4], candles));
+        }
+
+        return rows;
+    }
+
+    private sealed record LocalDataRow(
+        string Pair,
+        string Timeframe,
+        string CandleType,
+        string From,
+        string To,
+        int Candles);
 
     private void AppendStrategyComparisonSummary(string output)
     {

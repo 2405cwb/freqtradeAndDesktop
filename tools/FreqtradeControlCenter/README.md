@@ -22,6 +22,7 @@ dotnet run --project tools\FreqtradeControlCenter
 - 将选中的策略设置为机器人运行策略
 - 修改当前选中策略的常用参数
 - 下载历史数据
+- 检查本地已有历史数据范围
 - 运行单策略回测
 - 勾选多个策略做回测对比
 - 回测并导出交易
