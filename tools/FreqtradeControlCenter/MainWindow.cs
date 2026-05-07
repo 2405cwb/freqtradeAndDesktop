@@ -293,47 +293,63 @@ public sealed class MainWindow : Window
         _downloadTimeframe.ItemsSource = new[] { "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d" };
         _downloadTimeframe.SelectedItem = "5m";
 
-        return new StackPanel
+        return new Grid
         {
-            Spacing = 12,
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 12,
             Children =
             {
-                Card(
-                    "1. 选择参与回测的策略",
-                    "勾选一个策略就是普通回测；勾选多个策略就是策略对比。这里会读取 user_data/strategies 里的策略，和策略页下拉框保持一致。",
-                    _backtestStrategyInfo,
-                    new Border
+                new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("1.1*,1*"),
+                    ColumnSpacing = 12,
+                    Children =
                     {
-                        BorderBrush = Brushes.Gainsboro,
-                        BorderThickness = new Thickness(1),
-                        CornerRadius = new CornerRadius(6),
-                        Padding = new Thickness(8),
-                        Child = new ScrollViewer { Height = 150, Content = _backtestStrategyChecks }
-                    },
-                    ButtonRow(
-                        Button("只选当前策略", SelectOnlyCurrentBacktestStrategy),
-                        Button("全选策略", SelectAllBacktestStrategies),
-                        Button("清空选择", ClearBacktestStrategies))),
-                Card(
-                    "2. 查看本地已有回测数据",
-                    "回测只能使用已经下载到 user_data/data 里的历史数据。先检查这里，能看到每个交易对、K线周期、开始时间、结束时间和K线数量。",
-                    _localDataInfo,
-                    ButtonRow(
-                        Button("检查本地数据", CheckLocalDataAsync),
-                        Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data"))))),
-                Card(
-                    "3. 下载数据并运行回测",
-                    "时间范围可以留空；如果填写，格式类似 20251107-20260506。多策略回测结束后，会在输出底部追加中文对比摘要。",
-                    FormRow("下载天数", _downloadDays),
-                    FormRow("下载K线周期", _downloadTimeframe),
-                    FormRow("回测时间范围", _timerange),
-                    ButtonRow(
-                        Button("下载历史数据", async () => await DownloadDataAsync()),
-                        Button("运行回测/对比", async () => await BacktestAsync(false)),
-                        Button("回测/对比并导出交易", async () => await BacktestAsync(true)),
-                        Button("AI分析最近回测", AnalyzeLastBacktestAsync),
-                        Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results"))))),
-                OutputPanel("回测输出", 440)
+                        Card(
+                            "1. 选择参与回测的策略",
+                            "勾选一个策略就是普通回测；勾选多个策略就是策略对比。",
+                            _backtestStrategyInfo,
+                            new Border
+                            {
+                                BorderBrush = Brushes.Gainsboro,
+                                BorderThickness = new Thickness(1),
+                                CornerRadius = new CornerRadius(6),
+                                Padding = new Thickness(8),
+                                Child = new ScrollViewer { Height = 180, Content = _backtestStrategyChecks }
+                            },
+                            ButtonRow(
+                                Button("只选当前策略", SelectOnlyCurrentBacktestStrategy),
+                                Button("全选策略", SelectAllBacktestStrategies),
+                                Button("清空选择", ClearBacktestStrategies))),
+                        new StackPanel
+                        {
+                            Spacing = 12,
+                            Children =
+                            {
+                                Card(
+                                    "2. 查看本地已有回测数据",
+                                    "回测只能使用已下载到 user_data/data 的历史数据。先检查这里，能看到交易对、周期和时间范围。",
+                                    _localDataInfo,
+                                    ButtonRow(
+                                        Button("检查本地数据", CheckLocalDataAsync),
+                                        Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data"))))),
+                                Card(
+                                    "3. 下载数据并运行回测",
+                                    "时间范围可留空；多策略回测结束后，会在输出底部追加中文对比摘要。",
+                                    FormRow("下载天数", _downloadDays),
+                                    FormRow("下载K线周期", _downloadTimeframe),
+                                    FormRow("回测时间范围", _timerange),
+                                    ButtonRow(
+                                        Button("下载历史数据", async () => await DownloadDataAsync()),
+                                        Button("运行回测/对比", async () => await BacktestAsync(false)),
+                                        Button("回测/对比并导出交易", async () => await BacktestAsync(true)),
+                                        Button("AI分析最近回测", AnalyzeLastBacktestAsync),
+                                        Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results")))))
+                            }
+                        }.Also(panel => Grid.SetColumn(panel, 1))
+                    }
+                },
+                OutputPanel("回测输出", 0).Also(panel => Grid.SetRow(panel, 1))
             }
         };
     }
@@ -399,9 +415,16 @@ public sealed class MainWindow : Window
         var output = new TextBox { AcceptsReturn = true, IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
         _outputBoxes.Add(output);
 
-        return new StackPanel
+        var scrollViewer = new ScrollViewer { Content = output };
+        if (height > 0)
         {
-            Spacing = 6,
+            scrollViewer.Height = height;
+        }
+
+        return new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 6,
             Children =
             {
                 new TextBlock { Text = title, FontWeight = FontWeight.SemiBold },
@@ -409,8 +432,8 @@ public sealed class MainWindow : Window
                 {
                     BorderBrush = Brushes.Gainsboro,
                     BorderThickness = new Thickness(1),
-                    Child = new ScrollViewer { Height = height, Content = output }
-                }
+                    Child = scrollViewer
+                }.Also(border => Grid.SetRow(border, 1))
             },
         };
     }
