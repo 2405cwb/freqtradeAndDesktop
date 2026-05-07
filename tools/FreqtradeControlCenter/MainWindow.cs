@@ -51,6 +51,8 @@ public sealed class MainWindow : Window
     private readonly ComboBox _strategySelect = new();
     private readonly TextBox _newStrategyName = new() { Watermark = "例如 MyRsiStrategy" };
     private readonly TextBlock _selectedStrategyInfo = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _backtestStrategyChecks = new() { Spacing = 4 };
+    private readonly TextBlock _backtestStrategyInfo = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _aiProvider = new();
     private readonly TextBox _aiBaseUrl = new();
     private readonly TextBox _aiModel = new();
@@ -296,15 +298,31 @@ public sealed class MainWindow : Window
             Children =
             {
                 Card(
-                    "先下载数据，再运行回测",
-                    "回测会使用“策略参数”页当前下拉框选中的策略。时间范围可以留空；如果填写，格式类似 20251107-20260506。",
+                    "1. 选择参与回测的策略",
+                    "勾选一个策略就是普通回测；勾选多个策略就是策略对比。这里会读取 user_data/strategies 里的策略，和策略页下拉框保持一致。",
+                    _backtestStrategyInfo,
+                    new Border
+                    {
+                        BorderBrush = Brushes.Gainsboro,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(8),
+                        Child = new ScrollViewer { Height = 150, Content = _backtestStrategyChecks }
+                    },
+                    ButtonRow(
+                        Button("只选当前策略", SelectOnlyCurrentBacktestStrategy),
+                        Button("全选策略", SelectAllBacktestStrategies),
+                        Button("清空选择", ClearBacktestStrategies))),
+                Card(
+                    "2. 下载数据并运行回测",
+                    "时间范围可以留空；如果填写，格式类似 20251107-20260506。多策略回测结束后，会在输出底部追加中文对比摘要。",
                     FormRow("下载天数", _downloadDays),
                     FormRow("下载K线周期", _downloadTimeframe),
                     FormRow("回测时间范围", _timerange),
                     ButtonRow(
                         Button("下载历史数据", async () => await DownloadDataAsync()),
-                        Button("运行回测", async () => await BacktestAsync(false)),
-                        Button("回测并导出交易", async () => await BacktestAsync(true)),
+                        Button("运行回测/对比", async () => await BacktestAsync(false)),
+                        Button("回测/对比并导出交易", async () => await BacktestAsync(true)),
                         Button("AI分析最近回测", AnalyzeLastBacktestAsync),
                         Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results"))))),
                 OutputPanel("回测输出", 440)
@@ -479,6 +497,7 @@ public sealed class MainWindow : Window
         ToolTip.SetTip(_downloadDays, "下载多少天历史行情。回测只能使用已经下载的数据。");
         ToolTip.SetTip(_downloadTimeframe, "要下载的K线周期，需要和策略周期一致或包含策略需要的周期。");
         ToolTip.SetTip(_timerange, "限制回测时间范围。例如 20251107-20260506 表示从 2025-11-07 到 2026-05-06。留空则使用已有数据范围。");
+        ToolTip.SetTip(_backtestStrategyChecks, "勾选要参与回测的策略。勾多个时会自动使用 Freqtrade 的 --strategy-list 做对比。");
         ToolTip.SetTip(_strategySelect, "选择当前要查看、修改、回测的策略。这里会读取 user_data/strategies 里的策略文件。");
         ToolTip.SetTip(_newStrategyName, "输入一个英文策略名后点击新建策略，会复制当前策略并改成新名字。只能使用英文字母、数字和下划线，且不能以数字开头。");
         ToolTip.SetTip(_buyRsi, "RSI 是相对强弱指标。买入 RSI 阈值越低，通常越偏向等待跌深反弹。");
@@ -529,8 +548,19 @@ public sealed class MainWindow : Window
 
     private async Task BacktestAsync(bool exportTrades)
     {
-        var strategy = CurrentStrategyName();
-        var args = $"compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json --strategy {strategy}";
+        var strategies = SelectedBacktestStrategies();
+        if (strategies.Count == 0)
+        {
+            var current = CurrentStrategyName();
+            strategies.Add(current);
+            SelectOnlyCurrentBacktestStrategy();
+            AppendLine($"没有勾选回测策略，已自动使用当前策略：{current}");
+        }
+
+        var strategyArgs = strategies.Count == 1
+            ? $"--strategy {strategies[0]}"
+            : $"--strategy-list {string.Join(' ', strategies)}";
+        var args = $"compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json {strategyArgs}";
         if (!string.IsNullOrWhiteSpace(_timerange.Text)) args += $" --timerange {_timerange.Text.Trim()}";
         if (exportTrades) args += " --export trades";
         _lastBacktestCommand = $"docker {args}";
@@ -748,7 +778,8 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
 
     private string BuildStrategySummary() =>
         $"""
-策略名：{CurrentStrategyName()}
+策略页当前选择：{CurrentStrategyName()}
+本次回测勾选策略：{string.Join(", ", SelectedBacktestStrategies().DefaultIfEmpty(CurrentStrategyName()))}
 买入 RSI 阈值：{_buyRsi.Value}
 卖出 RSI 阈值：{_sellRsi.Value}
 止损：-{_stoploss.Value}%
@@ -852,12 +883,7 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
     {
         Directory.CreateDirectory(StrategiesDir());
 
-        var strategies = Directory
-            .EnumerateFiles(StrategiesDir(), "*.py")
-            .SelectMany(ReadStrategyClassNames)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var strategies = AvailableStrategyNames();
 
         _strategySelect.ItemsSource = strategies;
         var runtimeStrategy = ReadCurrentStrategyFromCompose();
@@ -871,7 +897,91 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
             _strategySelect.SelectedItem = selected;
         }
 
+        RefreshBacktestStrategyChecks(strategies, selected ?? runtimeStrategy);
         UpdateSelectedStrategyInfo();
+    }
+
+    private List<string> AvailableStrategyNames() =>
+        Directory
+            .EnumerateFiles(StrategiesDir(), "*.py")
+            .SelectMany(ReadStrategyClassNames)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private void RefreshBacktestStrategyChecks(IReadOnlyCollection<string> strategies, string? preferredStrategy)
+    {
+        var selectedBefore = SelectedBacktestStrategies();
+        _backtestStrategyChecks.Children.Clear();
+
+        foreach (var strategy in strategies)
+        {
+            var shouldCheck = selectedBefore.Count > 0
+                ? selectedBefore.Contains(strategy, StringComparer.Ordinal)
+                : string.Equals(strategy, preferredStrategy, StringComparison.Ordinal);
+            var checkBox = new CheckBox
+            {
+                Content = strategy,
+                IsChecked = shouldCheck
+            };
+            checkBox.IsCheckedChanged += (_, _) => UpdateBacktestStrategyInfo();
+            _backtestStrategyChecks.Children.Add(checkBox);
+        }
+
+        UpdateBacktestStrategyInfo();
+    }
+
+    private List<string> SelectedBacktestStrategies()
+    {
+        return _backtestStrategyChecks.Children
+            .OfType<CheckBox>()
+            .Where(box => box.IsChecked == true)
+            .Select(box => box.Content?.ToString())
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .ToList();
+    }
+
+    private void SelectOnlyCurrentBacktestStrategy()
+    {
+        var current = CurrentStrategyName();
+        foreach (var box in _backtestStrategyChecks.Children.OfType<CheckBox>())
+        {
+            box.IsChecked = string.Equals(box.Content?.ToString(), current, StringComparison.Ordinal);
+        }
+
+        UpdateBacktestStrategyInfo();
+    }
+
+    private void SelectAllBacktestStrategies()
+    {
+        foreach (var box in _backtestStrategyChecks.Children.OfType<CheckBox>())
+        {
+            box.IsChecked = true;
+        }
+
+        UpdateBacktestStrategyInfo();
+    }
+
+    private void ClearBacktestStrategies()
+    {
+        foreach (var box in _backtestStrategyChecks.Children.OfType<CheckBox>())
+        {
+            box.IsChecked = false;
+        }
+
+        UpdateBacktestStrategyInfo();
+    }
+
+    private void UpdateBacktestStrategyInfo()
+    {
+        var selected = SelectedBacktestStrategies();
+        _backtestStrategyInfo.Text = selected.Count switch
+        {
+            0 => "当前未勾选策略。运行时会自动使用策略页当前选择的策略。",
+            1 => $"当前将回测 1 个策略：{selected[0]}",
+            _ => $"当前将对比 {selected.Count} 个策略：{string.Join(", ", selected)}"
+        };
     }
 
     private IEnumerable<string> ReadStrategyClassNames(string path)
@@ -1103,7 +1213,82 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
         summary.AppendLine("结果文件位置：user_data/backtest_results");
         summary.AppendLine("==================================");
         AppendLine(summary.ToString());
+        AppendStrategyComparisonSummary(output);
     }
+
+    private void AppendStrategyComparisonSummary(string output)
+    {
+        var rows = ParseStrategyComparisonRows(output);
+        if (rows.Count <= 1) return;
+
+        var ranked = rows
+            .OrderByDescending(row => row.TotalProfitPercentValue)
+            .ToList();
+
+        var summary = new StringBuilder();
+        summary.AppendLine("========== 中文策略对比摘要 ==========");
+        summary.AppendLine("排名按“总收益率”从高到低排列。这里只是回测结果，不代表实盘一定赚钱。");
+        summary.AppendLine();
+        summary.AppendLine("排名 | 策略 | 交易数 | 总收益率 | 总收益 | 胜率 | 回撤");
+        summary.AppendLine("--- | --- | --- | --- | --- | --- | ---");
+
+        for (var index = 0; index < ranked.Count; index++)
+        {
+            var row = ranked[index];
+            summary.AppendLine($"{index + 1} | {row.Name} | {row.Trades} | {row.TotalProfitPercent} | {row.TotalProfit} | {row.WinStats} | {row.Drawdown}");
+        }
+
+        var best = ranked[0];
+        summary.AppendLine();
+        summary.AppendLine(best.TotalProfitPercentValue > 0
+            ? $"当前回测里表现最好的是 {best.Name}，总收益率 {best.TotalProfitPercent}。建议继续扩大时间范围和币种验证，不要直接实盘。"
+            : "这组策略在当前数据范围内全部没有正收益。建议先不要用于实盘，优先检查策略逻辑、市场环境和回测时间范围。");
+        summary.AppendLine("====================================");
+        AppendLine(summary.ToString());
+    }
+
+    private static List<StrategyComparisonRow> ParseStrategyComparisonRows(string output)
+    {
+        var markerIndex = output.LastIndexOf("STRATEGY SUMMARY", StringComparison.OrdinalIgnoreCase);
+        if (markerIndex < 0) return [];
+
+        var tableText = output[markerIndex..];
+        var rows = new List<StrategyComparisonRow>();
+        foreach (var line in tableText.Split(["\r\n", "\n"], StringSplitOptions.None))
+        {
+            if (!line.Contains('│')) continue;
+
+            var columns = line
+                .Split('│')
+                .Select(part => part.Trim())
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .ToList();
+
+            if (columns.Count < 8) continue;
+            if (columns[0].Equals("Strategy", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!int.TryParse(columns[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var trades)) continue;
+
+            rows.Add(new StrategyComparisonRow(
+                columns[0],
+                trades,
+                columns[3],
+                columns[4],
+                ExtractDecimal(columns[4]),
+                columns[6],
+                columns[7]));
+        }
+
+        return rows;
+    }
+
+    private sealed record StrategyComparisonRow(
+        string Name,
+        int Trades,
+        string TotalProfit,
+        string TotalProfitPercent,
+        decimal TotalProfitPercentValue,
+        string WinStats,
+        string Drawdown);
 
     private static Dictionary<string, string> ParseBacktestMetrics(string output)
     {

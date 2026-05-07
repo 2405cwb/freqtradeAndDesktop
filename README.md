@@ -9,7 +9,7 @@
 - 修改常用机器人配置
 - 配置币安等交易所 API
 - 下载历史行情数据
-- 运行回测并查看中文摘要
+- 运行单策略回测或多策略对比，并查看中文摘要
 - 选择、新建、删除和切换策略
 - 调整策略参数
 - 调用 DeepSeek、Kimi、OpenRouter 等 AI 分析回测结果
@@ -124,8 +124,10 @@ user_data/strategies/
 
 - 下载历史数据
 - 运行回测
+- 同时勾选多个策略做回测对比
 - 回测并导出交易
 - 自动解析回测输出，生成中文摘要
+- 自动解析 `STRATEGY SUMMARY`，按总收益率生成中文策略排名
 - 将当前策略配置、测试范围和回测结果发送给 AI 分析
 - AI 分析窗口会显示发送的问题和 AI 回复
 
@@ -181,6 +183,12 @@ docker compose run --rm freqtrade download-data --config /freqtrade/user_data/co
 
 ```powershell
 docker compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json --strategy SampleStrategy
+```
+
+同时对比多个策略：
+
+```powershell
+docker compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json --strategy-list SampleStrategy Strategy001 Strategy002
 ```
 
 导出回测交易：
