@@ -85,7 +85,7 @@ public sealed class MainWindow : Window
         {
             LoadConfig();
             RefreshStrategies();
-            RefreshLocalDataChoicesFromFiles();
+            await CheckLocalDataAsync();
             RefreshBacktestResults();
             LoadStrategy();
             LoadAiSettings();
@@ -640,6 +640,7 @@ public sealed class MainWindow : Window
 
     private async Task CheckLocalDataAsync()
     {
+        _localDataInfo.Text = "正在读取本地历史数据时间范围...";
         var result = await RunDockerForResultAsync("compose run --rm freqtrade list-data --config /freqtrade/user_data/config.json --show-timerange");
         AppendLocalDataSummary(result);
         await RefreshStatusAsync();
@@ -661,7 +662,7 @@ public sealed class MainWindow : Window
         UpdateLocalDataChoices(rows);
         _localDataInfo.Text = rows.Count == 0
             ? "本地还没有发现历史数据。请先下载数据。"
-            : $"已发现 {rows.Count} 组本地数据。点击“检查本地数据”可读取完整起止时间。";
+            : $"已发现 {rows.Count} 组本地数据，正在等待读取完整起止时间。";
     }
 
     private void UpdateLocalDataChoices(IReadOnlyList<LocalDataRow> rows)
