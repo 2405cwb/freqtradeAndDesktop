@@ -308,94 +308,102 @@ public sealed class MainWindow : Window
             RowSpacing = 12,
             Children =
             {
-                new Grid
+                new ScrollViewer
                 {
-                    ColumnDefinitions = new ColumnDefinitions("1.05*,1.05*,1.2*"),
-                    ColumnSpacing = 12,
-                    Children =
+                    Content = new Grid
                     {
-                        new StackPanel
+                        ColumnDefinitions = new ColumnDefinitions("1.05*,1.05*,1.2*"),
+                        ColumnSpacing = 12,
+                        Children =
                         {
-                            Spacing = 12,
-                            Children =
+                            new StackPanel
                             {
-                                Card(
-                                    "1. 选择策略",
-                                    "勾选一个策略就是普通回测；勾选多个策略就是策略对比。",
-                                    _backtestStrategyInfo,
-                                    new Border
-                                    {
-                                        BorderBrush = Brushes.Gainsboro,
-                                        BorderThickness = new Thickness(1),
-                                        CornerRadius = new CornerRadius(6),
-                                        Padding = new Thickness(8),
-                                        Child = new ScrollViewer { Height = 155, Content = _backtestStrategyChecks }
-                                    },
-                                    ButtonRow(
-                                        Button("只选当前策略", SelectOnlyCurrentBacktestStrategy),
-                                        Button("全选策略", SelectAllBacktestStrategies),
-                                        Button("清空选择", ClearBacktestStrategies))),
-                                Card(
-                                    "2. 选择测试数据",
-                                    "先选本地已经下载好的 K 线数据。选择后会自动填入回测 K线周期和时间范围。",
-                                    _localDataInfo,
-                                    _selectedLocalDataInfo,
-                                    new Border
-                                    {
-                                        BorderBrush = Brushes.Gainsboro,
-                                        BorderThickness = new Thickness(1),
-                                        CornerRadius = new CornerRadius(6),
-                                        Padding = new Thickness(8),
-                                        Child = new ScrollViewer { Height = 140, Content = _localDataChoices }
-                                    },
-                                    ButtonRow(
-                                        Button("检查本地数据", CheckLocalDataAsync),
-                                        Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data")))))
-                            }
-                        },
-                        Card(
-                            "3. 回测记录",
-                            "这里显示已经生成的回测结果。选中某一条后，可以查看摘要或手动发给 AI 分析。",
-                            _selectedBacktestResultInfo,
-                            new Border
-                            {
-                                BorderBrush = Brushes.Gainsboro,
-                                BorderThickness = new Thickness(1),
-                                CornerRadius = new CornerRadius(6),
-                                Padding = new Thickness(8),
-                                Child = new ScrollViewer { Content = _backtestResultChoices }
+                                Spacing = 12,
+                                Children =
+                                {
+                                    Card(
+                                        "1. 选择策略",
+                                        "勾选一个策略就是普通回测；勾选多个策略就是策略对比。",
+                                        _backtestStrategyInfo,
+                                        new Border
+                                        {
+                                            BorderBrush = Brushes.Gainsboro,
+                                            BorderThickness = new Thickness(1),
+                                            CornerRadius = new CornerRadius(6),
+                                            Padding = new Thickness(8),
+                                            Child = new ScrollViewer { Height = 155, Content = _backtestStrategyChecks }
+                                        },
+                                        ButtonRow(
+                                            Button("只选当前策略", SelectOnlyCurrentBacktestStrategy),
+                                            Button("全选策略", SelectAllBacktestStrategies),
+                                            Button("清空选择", ClearBacktestStrategies)),
+                                        ButtonRow(
+                                            DangerButton("删除勾选策略", DeleteCheckedBacktestStrategies))),
+                                    Card(
+                                        "2. 选择测试数据",
+                                        "先选本地已经下载好的 K 线数据。选择后会自动填入回测 K线周期和时间范围。",
+                                        _localDataInfo,
+                                        _selectedLocalDataInfo,
+                                        new Border
+                                        {
+                                            BorderBrush = Brushes.Gainsboro,
+                                            BorderThickness = new Thickness(1),
+                                            CornerRadius = new CornerRadius(6),
+                                            Padding = new Thickness(8),
+                                            Child = new ScrollViewer { Height = 140, Content = _localDataChoices }
+                                        },
+                                        ButtonRow(
+                                            Button("检查本地数据", CheckLocalDataAsync),
+                                            DangerButton("删除选中数据", DeleteSelectedLocalData),
+                                            Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data")))))
+                                }
                             },
-                            ButtonRow(
-                                Button("刷新记录", RefreshBacktestResults),
-                                Button("查看选中摘要", ShowSelectedBacktestSummary),
-                                Button("AI分析选中记录", AnalyzeSelectedBacktestAsync),
-                                Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results"))))
-                        ).Also(card => Grid.SetColumn(card, 1)),
-                        new StackPanel
-                        {
-                            Spacing = 12,
-                            Children =
+                            Card(
+                                "3. 回测记录",
+                                "这里显示已经生成的回测结果。选中某一条后，可以查看摘要或手动发给 AI 分析。",
+                                _selectedBacktestResultInfo,
+                                new Border
+                                {
+                                    BorderBrush = Brushes.Gainsboro,
+                                    BorderThickness = new Thickness(1),
+                                    CornerRadius = new CornerRadius(6),
+                                    Padding = new Thickness(8),
+                                    Child = new ScrollViewer { Height = 360, Content = _backtestResultChoices }
+                                },
+                                ButtonRow(
+                                    Button("刷新记录", RefreshBacktestResults),
+                                    Button("查看选中摘要", ShowSelectedBacktestSummary),
+                                    Button("AI分析选中记录", AnalyzeSelectedBacktestAsync)),
+                                ButtonRow(
+                                    DangerButton("删除选中记录", DeleteSelectedBacktestResult),
+                                    Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results"))))
+                            ).Also(card => Grid.SetColumn(card, 1)),
+                            new StackPanel
                             {
-                                Card(
-                                    "4. 下载和运行",
-                                    "下载完成会刷新测试数据列表。运行回测只会生成记录，不会自动调用 AI。",
-                                    FormRow("下载天数", _downloadDays),
-                                    FormRow("下载K线周期", _downloadTimeframe),
-                                    FormRow("回测时间范围", _timerange),
-                                    ButtonRow(
-                                        Button("下载历史数据", async () => await DownloadDataAsync()),
-                                        Button("运行回测/对比", async () => await BacktestAsync(false)),
-                                        Button("回测并导出交易", async () => await BacktestAsync(true)))),
-                                Card(
-                                    "5. 策略对比",
-                                    "重点看总收益率、交易次数、胜率、盈亏因子和回撤。胜率高但总收益低，也不代表好策略。",
-                                    new ScrollViewer
-                                    {
-                                        Height = 190,
-                                        Content = _strategyComparisonInfo
-                                    })
-                            }
-                        }.Also(panel => Grid.SetColumn(panel, 2))
+                                Spacing = 12,
+                                Children =
+                                {
+                                    Card(
+                                        "4. 下载和运行",
+                                        "下载完成会刷新测试数据列表。运行回测只会生成记录，不会自动调用 AI。",
+                                        FormRow("下载天数", _downloadDays),
+                                        FormRow("下载K线周期", _downloadTimeframe),
+                                        FormRow("回测时间范围", _timerange),
+                                        ButtonRow(
+                                            Button("下载历史数据", async () => await DownloadDataAsync()),
+                                            Button("运行回测/对比", async () => await BacktestAsync(false)),
+                                            Button("回测并导出交易", async () => await BacktestAsync(true)))),
+                                    Card(
+                                        "5. 策略对比",
+                                        "重点看总收益率、交易次数、胜率、盈亏因子和回撤。胜率高但总收益低，也不代表好策略。",
+                                        new ScrollViewer
+                                        {
+                                            Height = 190,
+                                            Content = _strategyComparisonInfo
+                                        })
+                                }
+                            }.Also(panel => Grid.SetColumn(panel, 2))
+                        }
                     }
                 },
                 OutputPanel("回测输出", 0).Also(panel => Grid.SetRow(panel, 1))
@@ -754,6 +762,74 @@ public sealed class MainWindow : Window
         _selectedBacktestResultInfo.Text =
             $"已选择：{record.RunTimeText}，策略：{record.StrategyText}，周期：{record.Timeframe}，数据：{record.RangeText}";
         _strategyComparisonInfo.Text = BuildBacktestRecordComparisonText(record);
+    }
+
+    private void DeleteSelectedLocalData()
+    {
+        if (_selectedLocalData is null)
+        {
+            AppendLine("请先在“选择测试数据”里选中一组数据。");
+            return;
+        }
+
+        var dataDir = Path.Combine(_repoRoot, "user_data", "data");
+        var fileName = $"{_selectedLocalData.Pair.Replace("/", "_")}-{_selectedLocalData.Timeframe}.feather";
+        var files = Directory.Exists(dataDir)
+            ? Directory.EnumerateFiles(dataDir, fileName, SearchOption.AllDirectories).ToList()
+            : [];
+
+        if (files.Count == 0)
+        {
+            AppendLine($"没有找到要删除的数据文件：{fileName}");
+            RefreshLocalDataChoicesFromFiles();
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            File.Delete(file);
+        }
+
+        AppendLine($"已删除测试数据：{_selectedLocalData.Pair} {_selectedLocalData.Timeframe}，共 {files.Count} 个文件。");
+        _selectedLocalData = null;
+        RefreshLocalDataChoicesFromFiles();
+    }
+
+    private void DeleteSelectedBacktestResult()
+    {
+        if (_selectedBacktestResult is null)
+        {
+            AppendLine("请先在“回测记录”里选中一条结果。");
+            return;
+        }
+
+        var deleted = new List<string>();
+        foreach (var file in new[] { _selectedBacktestResult.MetaPath, _selectedBacktestResult.ZipPath })
+        {
+            if (File.Exists(file))
+            {
+                File.Delete(file);
+                deleted.Add(Path.GetFileName(file));
+            }
+        }
+
+        AppendLine(deleted.Count == 0
+            ? "没有找到要删除的回测记录文件。"
+            : $"已删除回测记录：{string.Join(", ", deleted)}");
+        _selectedBacktestResult = null;
+        RefreshBacktestResults();
+    }
+
+    private void DeleteCheckedBacktestStrategies()
+    {
+        var selected = SelectedBacktestStrategies();
+        if (selected.Count == 0)
+        {
+            AppendLine("请先勾选要删除的策略。");
+            return;
+        }
+
+        DeleteStrategies(selected);
     }
 
     private async Task BacktestAsync(bool exportTrades)
@@ -1279,36 +1355,57 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
 
     private void DeleteSelectedStrategy()
     {
-        var strategy = CurrentStrategyName();
+        DeleteStrategies([CurrentStrategyName()]);
+    }
+
+    private void DeleteStrategies(IReadOnlyCollection<string> strategiesToDelete)
+    {
+        var requested = strategiesToDelete
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (requested.Count == 0)
+        {
+            AppendLine("没有选择要删除的策略。");
+            return;
+        }
+
         var strategies = Directory
             .EnumerateFiles(StrategiesDir(), "*.py")
             .SelectMany(ReadStrategyClassNames)
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
-        if (strategies.Count <= 1)
+        if (strategies.Count <= requested.Count)
         {
-            AppendLine("不能删除最后一个策略。至少要保留一个策略给机器人和回测使用。");
+            AppendLine("不能删除全部策略。至少要保留一个策略给机器人和回测使用。");
             return;
         }
 
         var runtimeStrategy = ReadCurrentStrategyFromCompose();
-        if (string.Equals(strategy, runtimeStrategy, StringComparison.Ordinal))
+        if (requested.Contains(runtimeStrategy, StringComparer.Ordinal))
         {
-            AppendLine("不能直接删除机器人正在运行的策略。请先在下拉框选择另一个策略，并点击“设为机器人运行策略”，再删除这个策略。");
+            AppendLine("不能删除机器人正在运行的策略。请先切换运行策略并重启，再删除它。");
             return;
         }
 
-        var path = StrategyPath(strategy);
-        if (!File.Exists(path))
+        var deleted = new List<string>();
+        foreach (var strategy in requested)
         {
-            AppendLine($"没有找到策略文件：{Path.GetRelativePath(_repoRoot, path)}");
-            RefreshStrategies();
-            return;
+            var path = StrategyPath(strategy);
+            if (!File.Exists(path))
+            {
+                AppendLine($"没有找到策略文件：{Path.GetRelativePath(_repoRoot, path)}");
+                continue;
+            }
+
+            File.Delete(path);
+            deleted.Add(strategy);
         }
 
-        File.Delete(path);
-        AppendLine($"已删除策略：user_data/strategies/{strategy}.py");
+        AppendLine(deleted.Count == 0
+            ? "没有删除任何策略。"
+            : $"已删除策略：{string.Join(", ", deleted.Select(name => $"user_data/strategies/{name}.py"))}");
         RefreshStrategies(runtimeStrategy);
         LoadStrategy();
     }
