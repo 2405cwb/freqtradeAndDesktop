@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -43,6 +44,8 @@ public sealed class MainWindow : Window
     private readonly ComboBox _downloadTimeframe = new();
     private readonly TextBox _timerange = new() { Watermark = "例如 20251107-20260506，可留空" };
     private readonly TextBlock _localDataInfo = new() { Text = "还没有检查本地数据。建议回测前先点“检查本地数据”。", Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _localDataChoices = new() { Spacing = 4 };
+    private readonly TextBlock _selectedLocalDataInfo = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
     private readonly NumericUpDown _buyRsi = new() { Minimum = 1, Maximum = 50, Increment = 1 };
     private readonly NumericUpDown _sellRsi = new() { Minimum = 50, Maximum = 100, Increment = 1 };
     private readonly NumericUpDown _stoploss = new() { Minimum = 1, Maximum = 50, Increment = 0.5m, FormatString = "0.##" };
@@ -54,14 +57,18 @@ public sealed class MainWindow : Window
     private readonly TextBlock _selectedStrategyInfo = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _backtestStrategyChecks = new() { Spacing = 4 };
     private readonly TextBlock _backtestStrategyInfo = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _backtestResultChoices = new() { Spacing = 4 };
+    private readonly TextBlock _selectedBacktestResultInfo = new() { Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _strategyComparisonInfo = new() { Text = "还没有策略对比结果。运行多策略回测或选择历史回测记录后，这里会显示关键差异。", Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _aiProvider = new();
     private readonly TextBox _aiBaseUrl = new();
     private readonly TextBox _aiModel = new();
     private readonly TextBox _aiApiKey = new() { PasswordChar = '*' };
     private readonly CheckBox _aiEnabled = new() { Content = "启用 AI 回测分析" };
-    private readonly CheckBox _aiAutoAnalyze = new() { Content = "回测结束后自动分析" };
     private string _lastBacktestOutput = "";
     private string _lastBacktestCommand = "";
+    private LocalDataRow? _selectedLocalData;
+    private BacktestResultRecord? _selectedBacktestResult;
 
     public MainWindow()
     {
@@ -78,6 +85,8 @@ public sealed class MainWindow : Window
         {
             LoadConfig();
             RefreshStrategies();
+            RefreshLocalDataChoicesFromFiles();
+            RefreshBacktestResults();
             LoadStrategy();
             LoadAiSettings();
             await RefreshStatusAsync();
@@ -295,58 +304,98 @@ public sealed class MainWindow : Window
 
         return new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowDefinitions = new RowDefinitions("*,220"),
             RowSpacing = 12,
             Children =
             {
                 new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("1.1*,1*"),
+                    ColumnDefinitions = new ColumnDefinitions("1.05*,1.05*,1.2*"),
                     ColumnSpacing = 12,
                     Children =
                     {
-                        Card(
-                            "1. 选择参与回测的策略",
-                            "勾选一个策略就是普通回测；勾选多个策略就是策略对比。",
-                            _backtestStrategyInfo,
-                            new Border
-                            {
-                                BorderBrush = Brushes.Gainsboro,
-                                BorderThickness = new Thickness(1),
-                                CornerRadius = new CornerRadius(6),
-                                Padding = new Thickness(8),
-                                Child = new ScrollViewer { Height = 180, Content = _backtestStrategyChecks }
-                            },
-                            ButtonRow(
-                                Button("只选当前策略", SelectOnlyCurrentBacktestStrategy),
-                                Button("全选策略", SelectAllBacktestStrategies),
-                                Button("清空选择", ClearBacktestStrategies))),
                         new StackPanel
                         {
                             Spacing = 12,
                             Children =
                             {
                                 Card(
-                                    "2. 查看本地已有回测数据",
-                                    "回测只能使用已下载到 user_data/data 的历史数据。先检查这里，能看到交易对、周期和时间范围。",
+                                    "1. 选择策略",
+                                    "勾选一个策略就是普通回测；勾选多个策略就是策略对比。",
+                                    _backtestStrategyInfo,
+                                    new Border
+                                    {
+                                        BorderBrush = Brushes.Gainsboro,
+                                        BorderThickness = new Thickness(1),
+                                        CornerRadius = new CornerRadius(6),
+                                        Padding = new Thickness(8),
+                                        Child = new ScrollViewer { Height = 155, Content = _backtestStrategyChecks }
+                                    },
+                                    ButtonRow(
+                                        Button("只选当前策略", SelectOnlyCurrentBacktestStrategy),
+                                        Button("全选策略", SelectAllBacktestStrategies),
+                                        Button("清空选择", ClearBacktestStrategies))),
+                                Card(
+                                    "2. 选择测试数据",
+                                    "先选本地已经下载好的 K 线数据。选择后会自动填入回测 K线周期和时间范围。",
                                     _localDataInfo,
+                                    _selectedLocalDataInfo,
+                                    new Border
+                                    {
+                                        BorderBrush = Brushes.Gainsboro,
+                                        BorderThickness = new Thickness(1),
+                                        CornerRadius = new CornerRadius(6),
+                                        Padding = new Thickness(8),
+                                        Child = new ScrollViewer { Height = 140, Content = _localDataChoices }
+                                    },
                                     ButtonRow(
                                         Button("检查本地数据", CheckLocalDataAsync),
-                                        Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data"))))),
+                                        Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data")))))
+                            }
+                        },
+                        Card(
+                            "3. 回测记录",
+                            "这里显示已经生成的回测结果。选中某一条后，可以查看摘要或手动发给 AI 分析。",
+                            _selectedBacktestResultInfo,
+                            new Border
+                            {
+                                BorderBrush = Brushes.Gainsboro,
+                                BorderThickness = new Thickness(1),
+                                CornerRadius = new CornerRadius(6),
+                                Padding = new Thickness(8),
+                                Child = new ScrollViewer { Content = _backtestResultChoices }
+                            },
+                            ButtonRow(
+                                Button("刷新记录", RefreshBacktestResults),
+                                Button("查看选中摘要", ShowSelectedBacktestSummary),
+                                Button("AI分析选中记录", AnalyzeSelectedBacktestAsync),
+                                Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results"))))
+                        ).Also(card => Grid.SetColumn(card, 1)),
+                        new StackPanel
+                        {
+                            Spacing = 12,
+                            Children =
+                            {
                                 Card(
-                                    "3. 下载数据并运行回测",
-                                    "时间范围可留空；多策略回测结束后，会在输出底部追加中文对比摘要。",
+                                    "4. 下载和运行",
+                                    "下载完成会刷新测试数据列表。运行回测只会生成记录，不会自动调用 AI。",
                                     FormRow("下载天数", _downloadDays),
                                     FormRow("下载K线周期", _downloadTimeframe),
                                     FormRow("回测时间范围", _timerange),
                                     ButtonRow(
                                         Button("下载历史数据", async () => await DownloadDataAsync()),
                                         Button("运行回测/对比", async () => await BacktestAsync(false)),
-                                        Button("回测/对比并导出交易", async () => await BacktestAsync(true)),
-                                        Button("AI分析最近回测", AnalyzeLastBacktestAsync),
-                                        Button("打开回测目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "backtest_results")))))
+                                        Button("回测并导出交易", async () => await BacktestAsync(true)))),
+                                Card(
+                                    "5. 策略对比",
+                                    "重点看总收益率、交易次数、胜率、盈亏因子和回撤。胜率高但总收益低，也不代表好策略。",
+                                    new ScrollViewer
+                                    {
+                                        Height = 190,
+                                        Content = _strategyComparisonInfo
+                                    })
                             }
-                        }.Also(panel => Grid.SetColumn(panel, 1))
+                        }.Also(panel => Grid.SetColumn(panel, 2))
                     }
                 },
                 OutputPanel("回测输出", 0).Also(panel => Grid.SetRow(panel, 1))
@@ -374,15 +423,14 @@ public sealed class MainWindow : Window
                         FormRow("模型名", _aiModel),
                         FormRow("API Key", _aiApiKey),
                         _aiEnabled,
-                        _aiAutoAnalyze,
                         ButtonRow(
                             Button("读取AI设置", () => { LoadAiSettings(); AppendLine("已读取 AI 设置。"); }),
                             Button("保存AI设置", SaveAiSettings),
                             Button("测试AI连接", TestAiConnectionAsync),
-                            Button("AI分析最近回测", AnalyzeLastBacktestAsync)),
+                            Button("AI分析选中回测", AnalyzeSelectedBacktestAsync)),
                         new TextBlock
                         {
-                            Text = "API Key 会保存在 user_data/ai_settings.local.json。这个文件在 user_data 下，当前项目默认不会提交 user_data 内容。",
+                            Text = "API Key 会保存在 user_data/ai_settings.local.json。AI 不会在回测结束后自动调用，需要你在“数据和回测”页选中某条记录后手动分析。",
                             Foreground = Brushes.DimGray,
                             TextWrapping = TextWrapping.Wrap
                         })
@@ -529,7 +577,10 @@ public sealed class MainWindow : Window
         ToolTip.SetTip(_downloadTimeframe, "要下载的K线周期，需要和策略周期一致或包含策略需要的周期。");
         ToolTip.SetTip(_timerange, "限制回测时间范围。例如 20251107-20260506 表示从 2025-11-07 到 2026-05-06。留空则使用已有数据范围。");
         ToolTip.SetTip(_localDataInfo, "本地已有历史数据范围。回测不会自动凭空产生数据，必须先下载到这里。");
+        ToolTip.SetTip(_localDataChoices, "选择一组本地历史数据。界面会用它的周期和时间范围作为回测输入。");
         ToolTip.SetTip(_backtestStrategyChecks, "勾选要参与回测的策略。勾多个时会自动使用 Freqtrade 的 --strategy-list 做对比。");
+        ToolTip.SetTip(_backtestResultChoices, "这里是已经生成的回测 zip 结果。选中后可以查看中文摘要或发给 AI 分析。");
+        ToolTip.SetTip(_strategyComparisonInfo, "多个策略一起回测后，这里会按总收益率排序显示关键指标差异。");
         ToolTip.SetTip(_strategySelect, "选择当前要查看、修改、回测的策略。这里会读取 user_data/strategies 里的策略文件。");
         ToolTip.SetTip(_newStrategyName, "输入一个英文策略名后点击新建策略，会复制当前策略并改成新名字。只能使用英文字母、数字和下划线，且不能以数字开头。");
         ToolTip.SetTip(_buyRsi, "RSI 是相对强弱指标。买入 RSI 阈值越低，通常越偏向等待跌深反弹。");
@@ -543,7 +594,6 @@ public sealed class MainWindow : Window
         ToolTip.SetTip(_aiModel, "模型名称。不同服务商模型名不同，例如 deepseek-chat。");
         ToolTip.SetTip(_aiApiKey, "AI 服务商给你的密钥。不要发给别人，也不要提交到代码仓库。");
         ToolTip.SetTip(_aiEnabled, "开启后才允许调用 AI 分析回测。");
-        ToolTip.SetTip(_aiAutoAnalyze, "开启后，回测结束会自动弹出 AI 分析窗口。");
         ToolTip.SetTip(_exchangeName, "选择交易所。当前项目默认是 binance，也就是币安。");
         ToolTip.SetTip(_tradingMode, "spot 是现货；futures 是合约。新手建议使用 spot。");
         ToolTip.SetTip(_exchangeKey, "币安后台创建的 API Key，不是登录密码。模拟交易不需要填写。");
@@ -576,6 +626,7 @@ public sealed class MainWindow : Window
         var timeframe = _downloadTimeframe.SelectedItem?.ToString() ?? "5m";
         var days = (int)(_downloadDays.Value ?? 180);
         await RunDockerAsync($"compose run --rm freqtrade download-data --config /freqtrade/user_data/config.json --timeframes {timeframe} --days {days}");
+        RefreshLocalDataChoicesFromFiles();
         await CheckLocalDataAsync();
     }
 
@@ -584,6 +635,125 @@ public sealed class MainWindow : Window
         var result = await RunDockerForResultAsync("compose run --rm freqtrade list-data --config /freqtrade/user_data/config.json --show-timerange");
         AppendLocalDataSummary(result);
         await RefreshStatusAsync();
+    }
+
+    private void RefreshLocalDataChoicesFromFiles()
+    {
+        var dataDir = Path.Combine(_repoRoot, "user_data", "data");
+        var rows = Directory.Exists(dataDir)
+            ? Directory.EnumerateFiles(dataDir, "*.feather", SearchOption.AllDirectories)
+                .Select(LocalDataRow.FromFile)
+                .Where(row => row is not null)
+                .Select(row => row!)
+                .OrderBy(row => row.Timeframe, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(row => row.Pair, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+            : [];
+
+        UpdateLocalDataChoices(rows);
+        _localDataInfo.Text = rows.Count == 0
+            ? "本地还没有发现历史数据。请先下载数据。"
+            : $"已发现 {rows.Count} 组本地数据。点击“检查本地数据”可读取完整起止时间。";
+    }
+
+    private void UpdateLocalDataChoices(IReadOnlyList<LocalDataRow> rows)
+    {
+        _localDataChoices.Children.Clear();
+        if (rows.Count == 0)
+        {
+            _selectedLocalData = null;
+            _selectedLocalDataInfo.Text = "未选择测试数据。";
+            return;
+        }
+
+        foreach (var row in rows)
+        {
+            var button = new RadioButton
+            {
+                GroupName = "LocalBacktestData",
+                Content = row.DisplayText,
+                Tag = row,
+                IsChecked = _selectedLocalData is null
+                    ? _localDataChoices.Children.Count == 0
+                    : row.SelectionKey == _selectedLocalData.SelectionKey
+            };
+            button.IsCheckedChanged += (_, _) =>
+            {
+                if (button.IsChecked == true && button.Tag is LocalDataRow selected)
+                {
+                    SelectLocalData(selected);
+                }
+            };
+            _localDataChoices.Children.Add(button);
+        }
+
+        var checkedRow = _localDataChoices.Children
+            .OfType<RadioButton>()
+            .FirstOrDefault(button => button.IsChecked == true)?
+            .Tag as LocalDataRow;
+        SelectLocalData(checkedRow ?? rows[0]);
+    }
+
+    private void SelectLocalData(LocalDataRow row)
+    {
+        _selectedLocalData = row;
+        _downloadTimeframe.SelectedItem = row.Timeframe;
+        _timeframe.SelectedItem = row.Timeframe;
+        if (row.HasTimerange)
+        {
+            _timerange.Text = $"{ToFreqtradeDate(row.From)}-{ToFreqtradeDate(row.To)}";
+        }
+
+        _selectedLocalDataInfo.Text =
+            $"已选择：{row.Pair}，{row.Timeframe}，{row.From} 到 {row.To}。回测交易对仍以“配置”页的交易对列表为准。";
+    }
+
+    private void RefreshBacktestResults()
+    {
+        var records = LoadBacktestResultRecords();
+        _backtestResultChoices.Children.Clear();
+
+        if (records.Count == 0)
+        {
+            _selectedBacktestResult = null;
+            _selectedBacktestResultInfo.Text = "本地还没有回测记录。运行一次回测后会出现在这里。";
+            return;
+        }
+
+        foreach (var record in records)
+        {
+            var button = new RadioButton
+            {
+                GroupName = "BacktestResults",
+                Content = record.DisplayText,
+                Tag = record,
+                IsChecked = _selectedBacktestResult is null
+                    ? _backtestResultChoices.Children.Count == 0
+                    : string.Equals(record.ZipPath, _selectedBacktestResult.ZipPath, StringComparison.OrdinalIgnoreCase)
+            };
+            button.IsCheckedChanged += (_, _) =>
+            {
+                if (button.IsChecked == true && button.Tag is BacktestResultRecord selected)
+                {
+                    SelectBacktestResult(selected);
+                }
+            };
+            _backtestResultChoices.Children.Add(button);
+        }
+
+        var checkedRecord = _backtestResultChoices.Children
+            .OfType<RadioButton>()
+            .FirstOrDefault(button => button.IsChecked == true)?
+            .Tag as BacktestResultRecord;
+        SelectBacktestResult(checkedRecord ?? records[0]);
+    }
+
+    private void SelectBacktestResult(BacktestResultRecord record)
+    {
+        _selectedBacktestResult = record;
+        _selectedBacktestResultInfo.Text =
+            $"已选择：{record.RunTimeText}，策略：{record.StrategyText}，周期：{record.Timeframe}，数据：{record.RangeText}";
+        _strategyComparisonInfo.Text = BuildBacktestRecordComparisonText(record);
     }
 
     private async Task BacktestAsync(bool exportTrades)
@@ -601,6 +771,7 @@ public sealed class MainWindow : Window
             ? $"--strategy {strategies[0]}"
             : $"--strategy-list {string.Join(' ', strategies)}";
         var args = $"compose run --rm freqtrade backtesting --config /freqtrade/user_data/config.json {strategyArgs}";
+        if (_selectedLocalData is not null) args += $" --timeframe {_selectedLocalData.Timeframe}";
         if (!string.IsNullOrWhiteSpace(_timerange.Text)) args += $" --timerange {_timerange.Text.Trim()}";
         if (exportTrades) args += " --export trades";
         _lastBacktestCommand = $"docker {args}";
@@ -608,10 +779,7 @@ public sealed class MainWindow : Window
         var result = await RunDockerForResultAsync(args);
         _lastBacktestOutput = result;
         AppendBacktestSummary(result);
-        if (_aiEnabled.IsChecked == true && _aiAutoAnalyze.IsChecked == true && result.Contains("SUMMARY METRICS", StringComparison.OrdinalIgnoreCase))
-        {
-            await AnalyzeLastBacktestAsync();
-        }
+        RefreshBacktestResults();
         await RefreshStatusAsync();
     }
 
@@ -678,7 +846,6 @@ public sealed class MainWindow : Window
             _aiProvider.SelectedItem = "DeepSeek";
             ApplyProviderDefaults(true);
             _aiEnabled.IsChecked = false;
-            _aiAutoAnalyze.IsChecked = false;
             return;
         }
 
@@ -688,7 +855,6 @@ public sealed class MainWindow : Window
         _aiModel.Text = root?["model"]?.GetValue<string>() ?? "";
         _aiApiKey.Text = root?["api_key"]?.GetValue<string>() ?? "";
         _aiEnabled.IsChecked = root?["enabled"]?.GetValue<bool>() ?? false;
-        _aiAutoAnalyze.IsChecked = root?["auto_analyze"]?.GetValue<bool>() ?? false;
     }
 
     private void SaveAiSettings()
@@ -700,7 +866,7 @@ public sealed class MainWindow : Window
             ["model"] = _aiModel.Text?.Trim() ?? "",
             ["api_key"] = _aiApiKey.Text ?? "",
             ["enabled"] = _aiEnabled.IsChecked == true,
-            ["auto_analyze"] = _aiAutoAnalyze.IsChecked == true
+            ["auto_analyze"] = false
         };
 
         File.WriteAllText(AiSettingsPath(), root.ToJsonString(JsonWriteOptions), new UTF8Encoding(false));
@@ -765,6 +931,33 @@ public sealed class MainWindow : Window
         {
             dialog.SetAnswer($"AI 分析失败：{ex.Message}");
         }
+    }
+
+    private async Task AnalyzeSelectedBacktestAsync()
+    {
+        if (_selectedBacktestResult is null)
+        {
+            AppendLine("请先在“回测记录”里选择一条结果。");
+            return;
+        }
+
+        _lastBacktestCommand = $"历史回测记录：{Path.GetFileName(_selectedBacktestResult.ZipPath)}";
+        _lastBacktestOutput = BuildBacktestRecordAnalysisText(_selectedBacktestResult);
+        await AnalyzeLastBacktestAsync();
+    }
+
+    private void ShowSelectedBacktestSummary()
+    {
+        if (_selectedBacktestResult is null)
+        {
+            AppendLine("请先在“回测记录”里选择一条结果。");
+            return;
+        }
+
+        var text = BuildBacktestRecordAnalysisText(_selectedBacktestResult);
+        _lastBacktestCommand = $"历史回测记录：{Path.GetFileName(_selectedBacktestResult.ZipPath)}";
+        _lastBacktestOutput = text;
+        AppendLine(text);
     }
 
     private string BuildAiBacktestPrompt(string backtestOutput)
@@ -1277,6 +1470,7 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
 
         var compact = string.Join("；", rows.Select(row => $"{row.Pair} {row.Timeframe}: {row.From} 到 {row.To}"));
         _localDataInfo.Text = $"已找到 {rows.Count} 组本地数据：{compact}";
+        UpdateLocalDataChoices(rows);
         AppendLine(summary.ToString());
     }
 
@@ -1298,6 +1492,148 @@ K线周期：{timeframe}
 说明：实际可用时间以“检查本地数据”显示的 From/To 为准；策略自身 timeframe 或配置 timeframe 可能会影响最终使用周期。
 ================================
 """);
+    }
+
+    private List<BacktestResultRecord> LoadBacktestResultRecords()
+    {
+        var resultDir = Path.Combine(_repoRoot, "user_data", "backtest_results");
+        if (!Directory.Exists(resultDir)) return [];
+
+        return Directory.EnumerateFiles(resultDir, "*.meta.json")
+            .Select(ReadBacktestResultRecord)
+            .Where(record => record is not null)
+            .Select(record => record!)
+            .OrderByDescending(record => record.RunTime)
+            .ToList();
+    }
+
+    private BacktestResultRecord? ReadBacktestResultRecord(string metaPath)
+    {
+        try
+        {
+            var baseName = Path.GetFileName(metaPath).Replace(".meta.json", "", StringComparison.OrdinalIgnoreCase);
+            var zipPath = Path.Combine(Path.GetDirectoryName(metaPath)!, $"{baseName}.zip");
+            if (!File.Exists(zipPath)) return null;
+
+            var root = JsonNode.Parse(File.ReadAllText(metaPath))?.AsObject();
+            if (root is null || root.Count == 0) return null;
+
+            var strategies = root.Select(item => item.Key).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            var first = root.First().Value?.AsObject();
+            var timeframe = first?["timeframe"]?.GetValue<string>() ?? "?";
+            var from = FromUnix(first?["backtest_start_ts"]?.GetValue<long?>());
+            var to = FromUnix(first?["backtest_end_ts"]?.GetValue<long?>());
+
+            return new BacktestResultRecord(
+                zipPath,
+                metaPath,
+                File.GetLastWriteTime(metaPath),
+                strategies,
+                timeframe,
+                from,
+                to);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private string BuildBacktestRecordAnalysisText(BacktestResultRecord record)
+    {
+        var comparison = BuildBacktestRecordComparisonText(record);
+        var jsonSnippet = ReadMainBacktestJson(record.ZipPath, 12000);
+        return $"""
+========== 历史回测记录 ==========
+文件：{Path.GetFileName(record.ZipPath)}
+生成时间：{record.RunTimeText}
+策略：{record.StrategyText}
+K线周期：{record.Timeframe}
+测试数据范围：{record.RangeText}
+
+{comparison}
+
+========== 原始结果片段 ==========
+{jsonSnippet}
+================================
+""";
+    }
+
+    private string BuildBacktestRecordComparisonText(BacktestResultRecord record)
+    {
+        try
+        {
+            var json = ReadMainBacktestJson(record.ZipPath);
+            if (string.IsNullOrWhiteSpace(json)) return "没有读取到回测结果 JSON。";
+
+            var root = JsonNode.Parse(json)?.AsObject();
+            var comparison = root?["strategy_comparison"]?.AsArray();
+            if (comparison is null || comparison.Count == 0) return "这条回测记录没有策略对比数据。";
+
+            var rows = comparison
+                .Select(node => node?.AsObject())
+                .Where(node => node is not null)
+                .Select(node => new BacktestJsonComparisonRow(
+                    node!["key"]?.GetValue<string>() ?? "?",
+                    node!["trades"]?.GetValue<int>() ?? 0,
+                    node!["profit_total_pct"]?.GetValue<decimal>() ?? 0,
+                    node!["winrate"]?.GetValue<decimal>() ?? 0,
+                    node!["profit_factor"]?.GetValue<decimal>() ?? 0,
+                    node!["sharpe"]?.GetValue<decimal>() ?? 0,
+                    node!["max_drawdown_account"]?.GetValue<decimal>() ?? 0))
+                .OrderByDescending(row => row.TotalProfitPercent)
+                .ToList();
+
+            if (rows.Count == 0) return "没有解析到策略对比指标。";
+
+            var output = new StringBuilder();
+            output.AppendLine("策略结果对比（按总收益率排序）");
+            output.AppendLine("排名 | 策略 | 交易数 | 总收益率 | 胜率 | 盈亏因子 | 夏普 | 最大回撤");
+            output.AppendLine("--- | --- | --- | --- | --- | --- | --- | ---");
+            for (var index = 0; index < rows.Count; index++)
+            {
+                var row = rows[index];
+                output.AppendLine($"{index + 1} | {row.Name} | {row.Trades} | {row.TotalProfitPercent:0.##}% | {row.Winrate * 100:0.##}% | {row.ProfitFactor:0.##} | {row.Sharpe:0.##} | {row.Drawdown * 100:0.##}%");
+            }
+
+            var best = rows[0];
+            output.AppendLine();
+            output.AppendLine(best.TotalProfitPercent > 0
+                ? $"当前最好：{best.Name}，总收益率 {best.TotalProfitPercent:0.##}%。还需要扩大币种、时间范围和 dry-run 验证。"
+                : "当前这组策略总收益率都不理想，不建议直接进入实盘。");
+            return output.ToString();
+        }
+        catch (Exception ex)
+        {
+            return $"读取回测记录失败：{ex.Message}";
+        }
+    }
+
+    private static string ReadMainBacktestJson(string zipPath, int maxChars = int.MaxValue)
+    {
+        using var archive = ZipFile.OpenRead(zipPath);
+        var entry = archive.Entries.FirstOrDefault(item =>
+            item.FullName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+            && !item.FullName.EndsWith("_config.json", StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return "";
+
+        using var stream = entry.Open();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var text = reader.ReadToEnd();
+        return text.Length > maxChars ? text[..maxChars] : text;
+    }
+
+    private static string FromUnix(long? timestamp)
+    {
+        if (timestamp is null or <= 0) return "?";
+        return DateTimeOffset.FromUnixTimeSeconds(timestamp.Value).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    private static string ToFreqtradeDate(string value)
+    {
+        return DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var date)
+            ? date.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
+            : "";
     }
 
     private static List<LocalDataRow> ParseLocalDataRows(string output)
@@ -1329,7 +1665,47 @@ K线周期：{timeframe}
         string CandleType,
         string From,
         string To,
-        int Candles);
+        int Candles)
+    {
+        public string SelectionKey => $"{Pair}|{Timeframe}|{CandleType}";
+        public bool HasTimerange => !string.IsNullOrWhiteSpace(From) && From != "?" && !string.IsNullOrWhiteSpace(To) && To != "?";
+        public string DisplayText => $"{Pair}  {Timeframe}  {From} 到 {To}";
+
+        public static LocalDataRow? FromFile(string path)
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            var match = Regex.Match(name, @"^(.+)-([0-9]+[mhdw])$", RegexOptions.IgnoreCase);
+            if (!match.Success) return null;
+
+            var pair = match.Groups[1].Value.Replace("_", "/");
+            var timeframe = match.Groups[2].Value;
+            return new LocalDataRow(pair, timeframe, "spot", "?", "?", 0);
+        }
+    }
+
+    private sealed record BacktestResultRecord(
+        string ZipPath,
+        string MetaPath,
+        DateTime RunTime,
+        IReadOnlyList<string> Strategies,
+        string Timeframe,
+        string From,
+        string To)
+    {
+        public string RunTimeText => RunTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        public string StrategyText => Strategies.Count == 0 ? "未知策略" : string.Join(", ", Strategies);
+        public string RangeText => $"{From} 到 {To}";
+        public string DisplayText => $"{RunTimeText}  |  {Timeframe}  |  {StrategyText}  |  {RangeText}";
+    }
+
+    private sealed record BacktestJsonComparisonRow(
+        string Name,
+        int Trades,
+        decimal TotalProfitPercent,
+        decimal Winrate,
+        decimal ProfitFactor,
+        decimal Sharpe,
+        decimal Drawdown);
 
     private void AppendStrategyComparisonSummary(string output)
     {
