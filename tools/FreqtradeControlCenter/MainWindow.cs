@@ -1941,7 +1941,7 @@ K线周期：{record.Timeframe}
             }
         });
     }
-
+     
     private string ConfigPath() => Path.Combine(_repoRoot, "user_data", "config.json");
     private string StrategiesDir() => Path.Combine(_repoRoot, "user_data", "strategies");
     private string StrategyPath() => StrategyPath(CurrentStrategyName());
