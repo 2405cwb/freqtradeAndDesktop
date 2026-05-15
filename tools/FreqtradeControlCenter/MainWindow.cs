@@ -353,7 +353,7 @@ public sealed class MainWindow : Window
                                             Child = new ScrollViewer { Height = 140, Content = _localDataChoices }
                                         },
                                         ButtonRow(
-                                            Button("检查本地数据", CheckLocalDataAsync),
+                                            Button("刷新本地数据列表", CheckLocalDataAsync),
                                             DangerButton("删除选中数据", DeleteSelectedLocalData),
                                             Button("打开数据目录", () => OpenFolder(Path.Combine(_repoRoot, "user_data", "data")))))
                                 }
@@ -668,12 +668,18 @@ public sealed class MainWindow : Window
     private void UpdateLocalDataChoices(IReadOnlyList<LocalDataRow> rows)
     {
         _localDataChoices.Children.Clear();
+
         if (rows.Count == 0)
         {
             _selectedLocalData = null;
             _selectedLocalDataInfo.Text = "未选择测试数据。";
             return;
         }
+
+        // 先决定本次应该选中哪一条
+        var selectedRow = _selectedLocalData is null
+            ? rows[0]
+            : rows.FirstOrDefault(row => row.SelectionKey == _selectedLocalData.SelectionKey) ?? rows[0];
 
         foreach (var row in rows)
         {
@@ -682,10 +688,9 @@ public sealed class MainWindow : Window
                 GroupName = "LocalBacktestData",
                 Content = row.DisplayText,
                 Tag = row,
-                IsChecked = _selectedLocalData is null
-                    ? _localDataChoices.Children.Count == 0
-                    : row.SelectionKey == _selectedLocalData.SelectionKey
+                IsChecked = row.SelectionKey == selectedRow.SelectionKey
             };
+
             button.IsCheckedChanged += (_, _) =>
             {
                 if (button.IsChecked == true && button.Tag is LocalDataRow selected)
@@ -693,29 +698,15 @@ public sealed class MainWindow : Window
                     SelectLocalData(selected);
                 }
             };
+
             _localDataChoices.Children.Add(button);
         }
 
-        var checkedRow = _localDataChoices.Children
-            .OfType<RadioButton>()
-            .FirstOrDefault(button => button.IsChecked == true)?
-            .Tag as LocalDataRow;
-        SelectLocalData(checkedRow ?? rows[0]);
+        // 最后统一设置当前选中的数据
+        SelectLocalData(selectedRow);
     }
 
-    private void SelectLocalData(LocalDataRow row)
-    {
-        _selectedLocalData = row;
-        _downloadTimeframe.SelectedItem = row.Timeframe;
-        _timeframe.SelectedItem = row.Timeframe;
-        if (row.HasTimerange)
-        {
-            _timerange.Text = $"{ToFreqtradeDate(row.From)}-{ToFreqtradeDate(row.To)}";
-        }
-
-        _selectedLocalDataInfo.Text =
-            $"已选择：{row.Pair}，{row.Timeframe}，{row.From} 到 {row.To}。回测交易对仍以“配置”页的交易对列表为准。";
-    }
+    
 
     private void RefreshBacktestResults()
     {
@@ -1550,9 +1541,19 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
 
     private void AppendLocalDataSummary(string output)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => AppendLocalDataSummary(output));
+            return;
+        }
+
         var rows = ParseLocalDataRows(output);
+
         if (rows.Count == 0)
         {
+            _localDataChoices.Children.Clear();
+            _selectedLocalData = null;
+            _selectedLocalDataInfo.Text = "未选择测试数据。";
             _localDataInfo.Text = "没有解析到本地历史数据。请先下载数据，或检查 user_data/data 目录。";
             AppendLine(_localDataInfo.Text);
             return;
@@ -1560,18 +1561,65 @@ K线周期：{root["timeframe"]?.GetValue<string>()}
 
         var summary = new StringBuilder();
         summary.AppendLine("========== 本地回测数据 ==========");
+
         foreach (var row in rows)
         {
             summary.AppendLine($"{row.Pair}，{row.Timeframe}，{row.CandleType}，{row.From} 到 {row.To}，{row.Candles} 根K线");
         }
+
         summary.AppendLine("================================");
 
-        var compact = string.Join("；", rows.Select(row => $"{row.Pair} {row.Timeframe}: {row.From} 到 {row.To}"));
-        _localDataInfo.Text = $"已找到 {rows.Count} 组本地数据：{compact}";
+        _localDataInfo.Text =
+            $"已找到 {rows.Count} 组本地数据：\n" +
+            string.Join("\n", rows.Select(row =>
+                $"• {row.Pair}，{row.Timeframe}，{row.CandleType}，{row.From} 到 {row.To}，{row.Candles} 根K线"));
+
         UpdateLocalDataChoices(rows);
+
         AppendLine(summary.ToString());
     }
+    private void SelectLocalData(LocalDataRow row)
+    {
+        _selectedLocalData = row;
 
+        _selectedLocalDataInfo.Text =
+            $"当前选择：{row.Pair}，{row.Timeframe}，{row.CandleType}，{row.From} 到 {row.To}，{row.Candles} 根K线";
+
+        // 自动把回测周期改成本地数据的周期
+        _downloadTimeframe.SelectedItem = row.Timeframe;
+
+        // 自动填入回测时间范围，例如 20251107-20260509
+        var from = ToFreqtradeDate(row.From);
+        var to = ToFreqtradeDate(row.To);
+
+        if (!string.IsNullOrWhiteSpace(from) && !string.IsNullOrWhiteSpace(to))
+        {
+            _timerange.Text = $"{from}-{to}";
+        }
+    }
+
+    private static string ToFreqtradeDate(object? value)
+    {
+        var text = value?.ToString()?.Trim() ?? "";
+
+        if (string.IsNullOrWhiteSpace(text))
+            return "";
+
+        // 兼容 2025-11-07 00:00:00
+        var match = Regex.Match(text, @"\d{4}-\d{2}-\d{2}");
+        if (match.Success)
+        {
+            return match.Value.Replace("-", "");
+        }
+
+        // 兼容 DateTime.ToString()
+        if (DateTime.TryParse(text, out var date))
+        {
+            return date.ToString("yyyyMMdd");
+        }
+
+        return "";
+    }
     private void AppendPlannedBacktestDataUsage(IReadOnlyCollection<string> strategies)
     {
         var pairs = (_pairs.Text ?? "")
